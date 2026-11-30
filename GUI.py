@@ -25,8 +25,8 @@ def show_help():
         "时长限制：程序运行的最大时间，0 表示不限\n"
         "倍速播放：最大 1.8（平台限制）\n\n"
         "【选填功能】\n"
-        "DeepSeek API Key：填写后启用自动答题，留空时手动作答\n"
-        "自动跳过验证码：自动完成滑动验证\n"
+        "DeepSeek API Key：填写后启用自动答题与课中点选验证，留空时手动处理\n"
+        "自动跳过验证码：自动完成滑动与点选验证\n"
         "隐藏浏览器窗口：运行时最小化浏览器\n"
         "静音播放：关闭视频声音\n\n"
         "选择 True 启用，选择 False 关闭\n\n"
@@ -143,7 +143,7 @@ mute_var = tk.StringVar(value=str(mute_enabled))
 
 # 自动跳过验证码
 ttk.Label(frame, text="可选配置:", font=("Microsoft YaHei", 15)).grid(row=7, column=1)
-ttk.Label(frame, text="自动跳过验证码：", font=("Microsoft YaHei", 10)).grid(row=8, column=1)
+ttk.Label(frame, text="自动完成验证码：", font=("Microsoft YaHei", 10)).grid(row=8, column=1)
 ttk.Radiobutton(frame, text="True", variable=verify_var, value="True").grid(row=8, column=3, sticky="w")
 ttk.Radiobutton(frame, text="False", variable=verify_var, value="False").grid(row=8, column=3, sticky="e")
 

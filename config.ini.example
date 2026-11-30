@@ -12,7 +12,7 @@ driver = Edge
 EXE_PATH =
 
 [script-option]
-;是否自动过登录时的滑块验证(默认:True)
+;是否自动过登录滑块与课中点选验证(默认:True，点选需填写 [deepseek] api_key)
 enableAutoCaptcha = True
 ;是否自动隐藏浏览器窗口(默认:False)
 enableHideWindow = False

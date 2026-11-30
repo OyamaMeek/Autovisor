@@ -9,6 +9,7 @@ from playwright._impl._errors import TargetClosedError
 from modules.logger import Logger
 from modules.video_state import video_at_end
 from modules.answering import AnswerError, answer_question
+from modules.captcha import solve_point_captcha
 
 logger = Logger()
 
@@ -292,17 +293,33 @@ async def wait_for_verify(page: Page, config, event_loop) -> None:
             if not await has_visible_verification(page):
                 continue
             event_loop.clear()
-            logger.warn("检测到安全验证,请手动完成验证...", shift=True)
-            logger.event("安全验证", 状态="开始", 地址=page.url)
+            auto = bool(config.enableAutoCaptcha and config.deepseek_api_key)
+            logger.event(
+                "安全验证",
+                状态="开始",
+                方式="自动" if auto else "手动",
+                地址=page.url,
+            )
             wait_start = time.time()
             if config.enableHideWindow:
                 await display_window(page)
-            await wait_until_verification_hidden(page)
+            solved = False
+            if auto:
+                logger.info("检测到安全验证,正在尝试自动完成...", shift=True)
+                solved = await solve_point_captcha(page, config)
+            if not solved:
+                logger.warn("检测到安全验证,请手动完成验证...", shift=True)
+                await wait_until_verification_hidden(page)
             event_loop.set()
             if config.enableHideWindow:
                 await hide_window(page)
             logger.info("安全验证已完成.", shift=True)
-            logger.event("安全验证", 状态="完成", 耗时=f"{time.time() - wait_start:.1f}s")
+            logger.event(
+                "安全验证",
+                状态="完成",
+                方式="自动" if solved else "手动",
+                耗时=f"{time.time() - wait_start:.1f}s",
+            )
             await asyncio.sleep(2)
         except TargetClosedError:
             logger.debug("浏览器已关闭, 安全验证模块停止运行.")

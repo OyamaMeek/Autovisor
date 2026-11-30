@@ -15,12 +15,20 @@ from modules.captcha import (
     CaptchaUnavailable,
     PointChallenge,
     PointPrediction,
+    SliderChallenge,
+    SliderPrediction,
     build_prompt,
+    build_slider_prompt,
+    parse_gap,
     parse_point,
     png_size,
+    request_gap,
     request_point,
+    solve_auto_captcha,
     solve_challenge,
+    solve_gap_challenge,
     solve_point_captcha,
+    solve_slider_captcha,
 )
 
 PNG_1X1 = base64.b64decode(
@@ -316,6 +324,212 @@ class SolvePointCaptchaConfigTests(unittest.IsolatedAsyncioTestCase):
             object(),
             SimpleNamespace(enableAutoCaptcha=True, deepseek_api_key="key\ninvalid"),
         ))
+
+
+class ParseGapTests(unittest.TestCase):
+    def test_accepts_plain_json_and_bbox(self):
+        self.assertEqual(
+            parse_gap('{"x1": 120, "y1": 40, "x2": 180, "y2": 120}', 400, 200),
+            SliderPrediction(120, 40, 180, 120),
+        )
+        self.assertEqual(
+            parse_gap('{"bbox": [10, 20, 50, 60]}', 400, 200).left,
+            10,
+        )
+
+    def test_rounds_float_coordinates(self):
+        self.assertEqual(
+            parse_gap('{"x1": 119.6, "y1": 39.4, "x2": 180.2, "y2": 120.7}', 400, 200),
+            SliderPrediction(120, 39, 180, 121),
+        )
+
+    def test_rejects_invalid_payloads(self):
+        invalid = (
+            "",
+            "not json",
+            '{"x1": 10}',
+            '{"x1": 300, "y1": 10, "x2": 500, "y2": 90}',
+            '{"x1": 200, "y1": 10, "x2": 100, "y2": 90}',
+            '{"x1": 100, "y1": 10, "x2": 104, "y2": 90}',
+            '[1, 2, 3, 4]',
+        )
+        for text in invalid:
+            with self.subTest(text=text), self.assertRaises(CaptchaError):
+                parse_gap(text, 400, 200)
+
+    def test_prompt_states_size_and_gap_markers(self):
+        prompt = build_slider_prompt(400, 200)
+        self.assertIn("400x200", prompt)
+        self.assertIn("缺口", prompt)
+
+
+class RequestGapTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _VisionHandler)
+        self.server.status = 200
+        self.server.reply = {"choices": [{"finish_reason": "stop", "message": {
+            "content": json.dumps({"x1": 188, "y1": 62, "x2": 248, "y2": 142}),
+        }}]}
+        thread = threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.05}
+        )
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/chat/completions"
+
+    async def test_posts_background_and_parses_gap(self):
+        prediction = await request_gap(
+            "key-for-test", fake_png(400, 200), 400, 200, url=self.url
+        )
+        self.assertEqual(prediction, SliderPrediction(188, 62, 248, 142))
+        _, authorization, request = self.server.request
+        self.assertEqual(authorization, "Bearer key-for-test")
+        text = request["messages"][1]["content"][0]["text"]
+        self.assertIn("400x200", text)
+
+    async def test_maps_http_failure_to_unavailable(self):
+        self.server.status = 401
+        with self.assertRaisesRegex(CaptchaUnavailable, "认证失败"):
+            await request_gap(
+                "key-for-test", fake_png(400, 200), 400, 200, url=self.url
+            )
+
+
+def make_slider_challenge(
+    png: bytes,
+    *,
+    close_on_drag: bool = True,
+    next_challenge: SliderChallenge | None = None,
+    drag_error: str = "",
+    max_distance: float = 360.0,
+) -> tuple[SliderChallenge, list[float], dict]:
+    state = {"open": True}
+    drags: list[float] = []
+
+    async def drag(distance: float) -> None:
+        drags.append(distance)
+        if drag_error:
+            raise CaptchaError(drag_error)
+        if close_on_drag:
+            state["open"] = False
+
+    async def is_open() -> bool:
+        return state["open"]
+
+    async def refresh() -> SliderChallenge | None:
+        return next_challenge
+
+    challenge = SliderChallenge(
+        width=400,
+        height=200,
+        png=png,
+        max_distance=max_distance,
+        to_css=lambda x: float(x),
+        drag=drag,
+        is_open=is_open,
+        refresh=refresh,
+    )
+    return challenge, drags, state
+
+
+class SolveGapChallengeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_drags_gap_left_plus_bias(self):
+        challenge, drags, _ = make_slider_challenge(b"a")
+
+        async def request(item):
+            return SliderPrediction(120, 40, 180, 120)
+
+        result = await solve_gap_challenge(
+            challenge, request, settle=0.01, poll=0.005
+        )
+        self.assertTrue(result.solved)
+        self.assertEqual(result.attempts, 1)
+        self.assertEqual(drags, [136.0])
+
+    async def test_clamps_distance_to_track(self):
+        challenge, drags, _ = make_slider_challenge(b"a", max_distance=200.0)
+
+        async def request(item):
+            return SliderPrediction(390, 40, 440, 120)
+
+        result = await solve_gap_challenge(
+            challenge, request, settle=0.01, poll=0.005
+        )
+        self.assertTrue(result.solved)
+        self.assertEqual(drags, [200.0])
+
+    async def test_retries_after_refreshed_image(self):
+        second, drags, _ = make_slider_challenge(b"b")
+        first, _, _ = make_slider_challenge(
+            b"a", close_on_drag=False, next_challenge=second
+        )
+        calls = []
+
+        async def request(item):
+            calls.append(item.png)
+            return SliderPrediction(60, 20, 120, 100)
+
+        result = await solve_gap_challenge(
+            first, request, settle=0.01, poll=0.005
+        )
+        self.assertTrue(result.solved)
+        self.assertEqual(result.attempts, 2)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(drags, [76.0])
+
+    async def test_returns_failure_without_progress(self):
+        challenge, drags, _ = make_slider_challenge(b"a", close_on_drag=False)
+
+        async def request(item):
+            return SliderPrediction(60, 20, 120, 100)
+
+        result = await solve_gap_challenge(
+            challenge, request, max_attempts=2, settle=0.01, poll=0.005
+        )
+        self.assertFalse(result.solved)
+        self.assertEqual(result.attempts, 2)
+        self.assertEqual(len(drags), 2)
+        self.assertIn("未消失", result.error)
+
+    async def test_treats_drag_error_on_closed_popup_as_success(self):
+        challenge, _, state = make_slider_challenge(b"a", drag_error="拖动滑块失败：断开")
+        state["open"] = False
+
+        async def request(item):
+            return SliderPrediction(60, 20, 120, 100)
+
+        result = await solve_gap_challenge(
+            challenge, request, settle=0.01, poll=0.005
+        )
+        self.assertTrue(result.solved)
+
+    async def test_stops_on_unavailable_api(self):
+        challenge, drags, _ = make_slider_challenge(b"a")
+
+        async def request(item):
+            raise CaptchaUnavailable("DeepSeek API Key 认证失败")
+
+        result = await solve_gap_challenge(
+            challenge, request, settle=0.01, poll=0.005
+        )
+        self.assertFalse(result.solved)
+        self.assertEqual(result.attempts, 1)
+        self.assertEqual(drags, [])
+        self.assertIn("认证失败", result.error)
+
+
+class SolveAutoCaptchaConfigTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slider_and_auto_skip_without_enable_flag_or_key(self):
+        for config in (
+            SimpleNamespace(enableAutoCaptcha=False, deepseek_api_key="key"),
+            SimpleNamespace(enableAutoCaptcha=True, deepseek_api_key=""),
+            SimpleNamespace(enableAutoCaptcha=True, deepseek_api_key="key\ninvalid"),
+        ):
+            with self.subTest(config=config):
+                self.assertFalse(await solve_auto_captcha(object(), config))
+                self.assertFalse(await solve_slider_captcha(object(), config))
 
 
 @unittest.skipUnless(

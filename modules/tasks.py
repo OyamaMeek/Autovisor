@@ -9,11 +9,12 @@ from playwright._impl._errors import TargetClosedError
 from modules.logger import Logger
 from modules.video_state import video_at_end
 from modules.answering import AnswerError, answer_question
-from modules.captcha import solve_point_captcha
+from modules.captcha import solve_auto_captcha
 
 logger = Logger()
 
 VERIFICATION_SELECTORS = (
+    ".yidun--popup",
     ".yidun_popup .yidun_modal",
     ".yidun_modal__title",
     "[id^='tcaptcha_transform']",
@@ -306,7 +307,7 @@ async def wait_for_verify(page: Page, config, event_loop) -> None:
             solved = False
             if auto:
                 logger.info("检测到安全验证,正在尝试自动完成...", shift=True)
-                solved = await solve_point_captcha(page, config)
+                solved = await solve_auto_captcha(page, config, wait=3.0)
             if not solved:
                 logger.warn("检测到安全验证,请手动完成验证...", shift=True)
                 await wait_until_verification_hidden(page)

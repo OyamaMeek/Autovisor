@@ -35,6 +35,7 @@ from modules.login import (
     select_login_school,
     wait_for_login_complete,
 )
+from modules.captcha import solve_auto_captcha
 from modules.logger import Logger
 from modules.slider import slider_verify
 from modules.tasks import (
@@ -317,9 +318,15 @@ async def auto_login(context: BrowserContext, page: Page, config, modules=None) 
                 logger.event("自动登录", 方式="手动", 原因="自动登录超时")
 
     captcha_task = None
-    if config.enableAutoCaptcha and modules:
-        logger.event("滑块任务", 状态="启动")
-        captcha_task = asyncio.create_task(slider_verify(page, modules))
+    if config.enableAutoCaptcha:
+        if config.deepseek_api_key:
+            logger.event("滑块任务", 状态="启动", 方式="DeepSeek")
+            captcha_task = asyncio.create_task(
+                solve_auto_captcha(page, config, wait=45.0)
+            )
+        elif modules:
+            logger.event("滑块任务", 状态="启动", 方式="本地识别")
+            captcha_task = asyncio.create_task(slider_verify(page, modules))
 
     try:
         await wait_for_login_complete(page)

@@ -2,13 +2,10 @@ name: Windows Release
 
 on:
   push:
-    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    branches: [main]
 
 permissions:
   contents: write
-
-concurrency:
-  group: release-${{ github.ref }}
 
 jobs:
   release:
@@ -21,7 +18,7 @@ jobs:
       PYTHONUTF8: "1"
 
     steps:
-      - name: Checkout release tag
+      - name: Checkout pushed commit
         uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -32,21 +29,23 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
-      - name: Check version and test
+      - name: Set release version
+        run: |
+          # 工作流第 3 次运行发布了 3.19.2。
+          version="3.19.$((GITHUB_RUN_NUMBER - 1))"
+          printf '__version__ = "%s"\n' "$version" > modules/version.py
+          printf 'RELEASE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+
+      - name: Run tests
         env:
           AUTOVISOR_TEST_BROWSER: "1"
         run: |
-          version=$(uv run --locked python -c 'from modules.version import __version__; print(__version__)')
-          if [[ "$GITHUB_REF_NAME" != "$version" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match application version $version" >&2
-            exit 1
-          fi
           uv run --locked python -m unittest discover -s tests -v
 
       - name: Build and verify ZIP
         run: |
           uv run --locked --with pyinstaller==6.22.3 python build.py
-          archive="dist/Autovisor-${GITHUB_REF_NAME}-windows-amd64.zip"
+          archive="dist/Autovisor-${RELEASE_VERSION}-windows-amd64.zip"
           uv run --locked python -m zipfile -c "$archive" dist/Autovisor
           uv run --locked python -m zipfile -e "$archive" dist/smoke
           package=dist/smoke/Autovisor
@@ -64,6 +63,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/Autovisor-${GITHUB_REF_NAME}-windows-amd64.zip" \
-            --verify-tag --title "Autovisor-${GITHUB_REF_NAME}" --notes-from-tag
+          asset="Autovisor-${RELEASE_VERSION}-windows-amd64.zip"
+          if release=$(gh release view "$RELEASE_VERSION" --json targetCommitish,isDraft,assets); then
+            jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' <<< "$release" >/dev/null
+            if jq -e '.isDraft' <<< "$release" >/dev/null; then
+              gh release upload "$RELEASE_VERSION" "dist/$asset" --clobber
+              gh release edit "$RELEASE_VERSION" --draft=false
+            else
+              jq -e --arg name "$asset" \
+                'any(.assets[]; .name == $name and .state == "uploaded" and .size > 0)' \
+                <<< "$release" >/dev/null
+            fi
+          else
+            gh release create "$RELEASE_VERSION" "dist/$asset" \
+              --target "$GITHUB_SHA" --title "Autovisor-${RELEASE_VERSION}" --generate-notes
+          fi

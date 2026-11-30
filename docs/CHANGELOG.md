@@ -302,3 +302,21 @@
 - **Git 提交** `a8deea5178a423058501306d7a7dd0e179d925f5 fix: recover browser navigation and lesson clicks`，已推送 `origin/main`。
 
 ---
+
+## [2026-11-30 21:57] 每次推送 main 自动发布 Windows 包
+
+- **需求/问题描述**
+  > 每次推送后自动构建并发布 Windows 发行包。
+
+- **实际实现的功能与改动**
+  - 每次推送至 `main` 启动 Windows 发布工作流，运行测试并验证 ZIP 后发布。
+  - 从 `3.19.3` 起自动递增版本，将同一版本用于 Windows 程序、ZIP 和 Release 标签。标签指向触发构建的提交。
+  - 发布触发条件、版本生成与解析、`actionlint`、Bash 语法、锁文件及 CLI 帮助检查通过。
+  - 启用真实 Chrome 的本地测试共 170 项，167 项通过、3 项按条件跳过。
+
+- **涉及文件**
+  - `.github/workflows/release.yml`、`README.md`、`memory/`、`docs/CHANGELOG.md`
+
+- **Git 提交** 待提交。
+
+---

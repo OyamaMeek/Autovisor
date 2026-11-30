@@ -12,7 +12,7 @@ Autovisor 使用 Playwright 操作智慧树网页，支持智慧共享课、翻�
 - **本地答案记录**。校验通过的 DeepSeek 答案会连同题目和选项追加到运行目录的 `.autovisor/deepseek-answers.md`，便于查阅。
 - **课程播放默认设置**。新配置默认以 1.5 倍速静音播放，单门课程不限时，已有配置中的显式设置优先。
 
-当前发行版 **3.19.2** 包含 3.19 系列功能及维护者信息更新。Windows x64 发行包由 GitHub Actions 构建并验证。
+Windows x64 发行包由 GitHub Actions 构建并验证。
 
 ## 一、其他功能
 
@@ -167,7 +167,7 @@ Windows x64 用户请在发布页下载 `Autovisor-<版本>-windows-amd64.zip`�
 
 测试命令为 `uv run --locked python -m unittest discover -s tests -v`。设置 `AUTOVISOR_TEST_BROWSER=1` 可运行真实 Chrome 和本地 HTTP 服务的答题测试。设置 `AUTOVISOR_TEST_DEEPSEEK=1` 和 `DEEPSEEK_API_KEY` 可另外测试一次真实 DeepSeek 请求，测试题为 `1 + 1`。
 
-发布前更新 `modules/version.py` 并将提交推送到 `origin`，再创建并推送与代码版本相同的带注释标签。GitHub Actions 会验证 Windows 构建并发布 ZIP，标签注释用作发行说明。
+每次推送到 `main`，GitHub Actions 都会运行测试、构建并验证 Windows x64 ZIP，通过后将 ZIP 发布到 GitHub Releases。发布工作流自动递增 `3.19.x` 的修订号，并为该次推送创建同名标签和发行说明。
 
 ## 写在最后
 

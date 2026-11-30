@@ -6,6 +6,7 @@ import os
 import platform
 import sys
 import time
+from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, Playwright, TimeoutError, async_playwright
 from playwright._impl._errors import TargetClosedError
@@ -66,6 +67,130 @@ ZHS_COOKIE_URLS = [
 
 
 _saved_cookies = None
+
+GOTO_MAX_ATTEMPTS = 3
+GOTO_RETRY_DELAYS = (2.0, 5.0)
+GOTO_TIMEOUT_MS = 60_000
+RETRYABLE_GOTO_ERRORS = (
+    "net::ERR_CONNECTION_CLOSED",
+    "net::ERR_CONNECTION_RESET",
+    "net::ERR_CONNECTION_TIMED_OUT",
+    "net::ERR_CONNECTION_REFUSED",
+    "net::ERR_CONNECTION_ABORTED",
+    "net::ERR_TIMED_OUT",
+    "net::ERR_NETWORK_CHANGED",
+    "net::ERR_INTERNET_DISCONNECTED",
+    "net::ERR_NAME_NOT_RESOLVED",
+    "net::ERR_PROXY_CONNECTION_FAILED",
+    "net::ERR_TUNNEL_CONNECTION_FAILED",
+    "net::ERR_SSL_PROTOCOL_ERROR",
+    "net::ERR_EMPTY_RESPONSE",
+    "net::ERR_HTTP2_PROTOCOL_ERROR",
+    "net::ERR_QUIC_PROTOCOL_ERROR",
+    "net::ERR_SOCKET_NOT_CONNECTED",
+    "net::ERR_ADDRESS_UNREACHABLE",
+    "net::ERR_ABORTED",
+)
+
+
+class PageNavigationError(Exception):
+    """页面导航在多次网络重试后仍失败时抛出。"""
+
+    def __init__(self, url: str, error_code: str, attempts: int, cause: Exception):
+        self.url = url
+        self.error_code = error_code
+        self.attempts = attempts
+        self.cause = cause
+        super().__init__(f"页面加载失败 ({error_code}): {url}")
+
+
+def _extract_retryable_goto_error(exc: Exception) -> str | None:
+    if isinstance(exc, TargetClosedError):
+        return None
+    if isinstance(exc, TimeoutError):
+        return "TIMEOUT"
+    message = str(exc)
+    for code in RETRYABLE_GOTO_ERRORS:
+        if code in message:
+            return code
+    return None
+
+
+def format_navigation_error_hint(exc: PageNavigationError) -> str:
+    host = urlparse(exc.url).hostname or exc.url
+    if exc.error_code in {
+        "net::ERR_PROXY_CONNECTION_FAILED",
+        "net::ERR_TUNNEL_CONNECTION_FAILED",
+    }:
+        return (
+            f"无法访问 {host}（{exc.error_code}，已尝试 {exc.attempts} 次）。"
+            "请检查系统代理或 VPN 设置，建议关闭代理或将 *.zhihuishu.com 设为直连后重试！"
+        )
+    if exc.error_code == "net::ERR_NAME_NOT_RESOLVED":
+        return (
+            f"无法解析域名 {host}（{exc.error_code}，已尝试 {exc.attempts} 次）。"
+            "请检查网络连接、DNS 或代理设置后重试！"
+        )
+    if exc.error_code in {
+        "TIMEOUT",
+        "net::ERR_TIMED_OUT",
+        "net::ERR_CONNECTION_TIMED_OUT",
+    }:
+        return (
+            f"连接 {host} 超时（{exc.error_code}，已尝试 {exc.attempts} 次）。"
+            "请检查网络稳定性、代理/VPN 分流规则，或在浏览器中确认智慧树页面可正常打开后重试！"
+        )
+    return (
+        f"访问 {host} 时网络连接中断（{exc.error_code}，已尝试 {exc.attempts} 次）。"
+        "请检查代理/VPN（建议关闭或将 *.zhihuishu.com 设为直连）或切换网络后重试！"
+    )
+
+
+async def goto_with_retry(
+    page: Page,
+    url: str,
+    *,
+    wait_until: str = "commit",
+    timeout: int | None = GOTO_TIMEOUT_MS,
+    label: str = "页面",
+    max_attempts: int = GOTO_MAX_ATTEMPTS,
+    retry_delays: tuple[float, ...] = GOTO_RETRY_DELAYS,
+):
+    for attempt in range(1, max_attempts + 1):
+        try:
+            kwargs = {"wait_until": wait_until}
+            if timeout is not None:
+                kwargs["timeout"] = timeout
+            return await page.goto(url, **kwargs)
+        except Exception as exc:
+            error_code = _extract_retryable_goto_error(exc)
+            if error_code is None:
+                raise
+            if attempt >= max_attempts:
+                logger.event(
+                    "页面加载失败",
+                    页面=label,
+                    地址=url,
+                    错误=error_code,
+                    尝试次数=attempt,
+                )
+                raise PageNavigationError(url, error_code, attempt, exc) from exc
+            delay = retry_delays[min(attempt - 1, len(retry_delays) - 1)]
+            logger.warn(
+                f"{label}加载遇到网络异常 ({error_code})，"
+                f"{delay:g} 秒后第 {attempt}/{max_attempts - 1} 次重试...",
+                shift=True,
+            )
+            logger.event(
+                "页面加载重试",
+                页面=label,
+                地址=url,
+                错误=error_code,
+                第几次=attempt,
+                等待秒数=delay,
+            )
+            logger.debug(logger.summarize_exception(exc))
+            await asyncio.sleep(delay)
 
 
 def _cookies_signature(cookies):
@@ -161,7 +286,7 @@ async def init_page(p: Playwright, config, cookies) -> tuple[Page, BrowserContex
 
 async def auto_login(context: BrowserContext, page: Page, config, modules=None) -> None:
     wait_start = time.time()
-    await page.goto(config.login_url, wait_until="commit")
+    await goto_with_retry(page, config.login_url, wait_until="commit", label="登录页")
     if not is_login_page(page.url):
         logger.info("检测到已登录,跳过登录步骤.")
         return
@@ -211,7 +336,12 @@ async def ensure_login(
 ) -> bool:
     if cookies:
         logger.info("正在校验 Cookies 登录状态...")
-        await page.goto(config.login_url, wait_until="domcontentloaded")
+        await goto_with_retry(
+            page,
+            config.login_url,
+            wait_until="domcontentloaded",
+            label="登录页",
+        )
         try:
             await wait_for_login_complete(page, timeout=10000)
         except TimeoutError:
@@ -245,10 +375,21 @@ async def run_exam_mode(config) -> None:
                 await ensure_login(session.context, session.page, cookies, config)
             campus_url = "https://onlineweb.zhihuishu.com/onlinestuh5"
             try:
-                await session.page.goto(campus_url, wait_until="commit", timeout=30000)
-            except TimeoutError as exc:
-                logger.warn(f"在线学堂打开超时，请在当前标签页手动打开 {campus_url}", shift=True)
-                logger.debug(logger.summarize_exception(exc))
+                await goto_with_retry(
+                    session.page,
+                    campus_url,
+                    wait_until="commit",
+                    timeout=30000,
+                    label="在线学堂",
+                    # 首次加载结束后立即监听用户手动打开的试卷。
+                    max_attempts=1,
+                )
+            except PageNavigationError as exc:
+                logger.warn(
+                    f"在线学堂自动打开失败 ({exc.error_code})，请在当前标签页手动打开 {campus_url}",
+                    shift=True,
+                )
+                logger.debug(logger.summarize_exception(exc.cause))
             logger.info(
                 "请在在线学堂选择课程并进入作业考试。未提交的作业会逐份打开，当前窗口关闭后才会打开下一份。"
                 "答完后自动暂存，请核对后自行交卷。",
@@ -306,7 +447,7 @@ async def main(config) -> bool:
                 logger.section(f"课程 {index}/{course_total}")
                 logger.context(课程序号=f"{index}/{course_total}", 课程地址=course_url)
                 logger.info("正在加载播放页...")
-                await page.goto(course_url, wait_until="commit")
+                await goto_with_retry(page, course_url, wait_until="commit", label="播放页")
                 await page.wait_for_timeout(1500)
                 if "login" in page.url:
                     logger.warn(
@@ -318,7 +459,7 @@ async def main(config) -> bool:
                     remember_login_cookies(None)
                     await ensure_login(context, page, None, config, modules)
                     logger.info("重新进入播放页...")
-                    await page.goto(course_url, wait_until="commit")
+                    await goto_with_retry(page, course_url, wait_until="commit", label="播放页")
                     await page.wait_for_timeout(1500)
 
                 catalog = await detect_catalog_after_verification(page, page.url)
@@ -485,6 +626,10 @@ def cli() -> int:
     except ConfigError as exc:
         logger.error(f"配置文件无效: {exc}", shift=True)
         logger.info("请完整解压发行包，并确保 config.ini 与 Autovisor.exe 位于同一目录。")
+        exit_code = 1
+    except PageNavigationError as exc:
+        logger.log_exception("页面加载失败，已达到最大重试次数.", exc.cause, shift=True)
+        logger.error(format_navigation_error_hint(exc))
         exit_code = 1
     except Exception as exc:
         logger.log_exception("程序运行时出现未处理异常.", exc, shift=True)

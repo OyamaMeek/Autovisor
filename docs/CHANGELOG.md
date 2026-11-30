@@ -284,3 +284,21 @@
 - **Git 提交** `95ca090392aedd7f81f5b5783ddd701f56ce0105 chore(release): prepare Autovisor 3.19.2`，已推送 `origin/main` 并标记为 `3.19.2`。
 
 ---
+
+## [2026-11-30 21:20] 合入 happa 中的 Antigravity 修复
+
+- **需求/问题描述**
+  > 合入 `happa/XTY/Autovisor` 中 Antigravity 修改的版本。
+
+- **实际实现的功能与改动**
+  - 登录页和课程播放页遇到网络异常时最多尝试三次，耗尽后按错误类型提示。在线学堂自动加载超时后，继续监听用户在当前标签页手动打开的试卷。
+  - 通过旧版课程提示弹窗中的明确控件关闭弹窗。课时点击被安全验证挡住时，等待用户手动完成后重试一次。
+  - 启用 Chrome 的全量测试共 152 项，149 项通过、3 项跳过。Python 编译、CLI 帮助、macOS 启动脚本语法和 Git 差异检查通过。
+
+- **涉及文件**
+  - `Autovisor.py`、`modules/course_runner.py`、`modules/utils.py`
+  - `tests/test_course_runner.py`、`tests/test_navigation.py`、`memory/`、`docs/CHANGELOG.md`
+
+- **Git 提交** 待提交。
+
+---

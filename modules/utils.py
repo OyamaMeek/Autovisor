@@ -32,6 +32,18 @@ logger = Logger()
 # 最多多等这一次, 相对整门课的学习时长可以忽略。
 OPTIONAL_POPUP_TIMEOUT_MS = 20_000
 
+LEGACY_NOTICE_SELECTOR = (
+    ".el-dialog__wrapper.dialog-warn:visible, .el-dialog__wrapper.dialog-read:visible"
+)
+LEGACY_NOTICE_PROTECTED_SELECTOR = (
+    ".topic-item, .topic-title, .yidun_modal, .yidun_popup, [id^='tcaptcha_transform']"
+)
+LEGACY_NOTICE_CLOSE_SELECTOR = (
+    '.iconguanbi:visible, .el-dialog__headerbtn:visible, .el-dialog__close:visible, '
+    ':text-is("我知道了"):visible, :text-is("知道了"):visible, '
+    ':text-is("确定"):visible, :text-is("关闭"):visible'
+)
+
 
 def get_runtime_root():
     return logger.runtime_root
@@ -225,6 +237,30 @@ async def evaluate_on_element(page: Page, selector: str, js: str, timeout: float
         return
 
 
+async def dismiss_legacy_dialogs(page: Page) -> bool:
+    dialogs = page.locator(LEGACY_NOTICE_SELECTOR).filter(
+        has_not=page.locator(LEGACY_NOTICE_PROTECTED_SELECTOR)
+    )
+    dismissed = False
+    for _ in range(3):
+        count = await dialogs.count()
+        for index in reversed(range(count)):
+            close_button = dialogs.nth(index).locator(LEGACY_NOTICE_CLOSE_SELECTOR).first
+            if not await close_button.is_visible():
+                continue
+            try:
+                await close_button.click(timeout=2000)
+                await dialogs.nth(count - 1).wait_for(state="hidden", timeout=1500)
+            except TimeoutError:
+                continue
+            logger.info("已关闭页面提示弹窗.")
+            dismissed = True
+            break
+        else:
+            break
+    return dismissed
+
+
 async def optimize_page(
     page: Page, config: Config, catalog: CatalogSelectors
 ) -> None:
@@ -246,6 +282,7 @@ async def optimize_page(
                 config.pop_js,
                 timeout=OPTIONAL_POPUP_TIMEOUT_MS,
             )
+            await dismiss_legacy_dialogs(page)
             hour = time.localtime().tm_hour
             if hour >= 18 or hour < 7:
                 await evaluate_on_element(page, ".Patternbtn-div", "el=>el.click()", timeout=1500)

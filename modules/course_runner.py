@@ -1,7 +1,7 @@
 import time
 from enum import Enum
 
-from playwright.async_api import Page
+from playwright.async_api import Page, TimeoutError
 
 from modules.course_playback import elapsed_minutes, learn_lesson, review_lesson
 from modules.lesson_navigation import (
@@ -11,7 +11,7 @@ from modules.lesson_navigation import (
     wait_for_lesson_active,
 )
 from modules.tasks import has_visible_verification, wait_until_verification_hidden
-from modules.utils import get_filtered_class, get_lesson_name
+from modules.utils import dismiss_legacy_dialogs, get_filtered_class, get_lesson_name
 from modules.fusion_adapter import FusionAdapter
 
 # 课时项(<li>)的点击发生在 set_default_timeout(10000) 之前, 不显式限时就会沿用
@@ -45,6 +45,41 @@ async def detect_catalog_after_verification(
             )
         except RuntimeError:
             continue
+
+
+async def _click_lesson(
+    page: Page,
+    lesson,
+    catalog: CatalogSelectors,
+    position: str,
+    logger,
+) -> bool:
+    if catalog.name == "legacy":
+        await dismiss_legacy_dialogs(page)
+    try:
+        await lesson.click(timeout=LESSON_CLICK_TIMEOUT_MS)
+        return True
+    except TimeoutError as exc:
+        recovered = False
+        if await has_visible_verification(page):
+            await wait_until_verification_hidden(page)
+            recovered = True
+        if catalog.name == "legacy" and await dismiss_legacy_dialogs(page):
+            recovered = True
+        if recovered:
+            try:
+                await lesson.click(timeout=LESSON_CLICK_TIMEOUT_MS)
+                return True
+            except TimeoutError as retry_exc:
+                exc = retry_exc
+        logger.log_exception(
+            f"点击课时超时(序号: {position}, 目录类型: {catalog.name}).",
+            exc,
+            shift=True,
+        )
+        logger.error(f"无法点击课时,页面可能存在未关闭弹窗(目录类型: {catalog.name}).")
+        logger.event("课程结果", 结果="课时点击超时", 序号=position)
+        return False
 
 
 async def run_course(
@@ -84,7 +119,8 @@ async def run_course(
     for index, lesson in enumerate(lessons):
         position = f"{index + 1}/{len(lessons)}"
         playback_enabled.clear()
-        await lesson.click(timeout=LESSON_CLICK_TIMEOUT_MS)
+        if not await _click_lesson(page, lesson, catalog, position, logger):
+            return CourseOutcome.FAILED
         active = await wait_for_lesson_active(lesson, catalog)
         if not active:
             logger.warn("课时切换超时,正在重试一次.", shift=True)
@@ -94,7 +130,8 @@ async def run_course(
                 目录类型=catalog.name,
                 选择器=catalog.active,
             )
-            await lesson.click(timeout=LESSON_CLICK_TIMEOUT_MS)
+            if not await _click_lesson(page, lesson, catalog, position, logger):
+                return CourseOutcome.FAILED
             active = await wait_for_lesson_active(lesson, catalog)
         if not active:
             logger.error(f"无法选中课时,目录类型: {catalog.name}")

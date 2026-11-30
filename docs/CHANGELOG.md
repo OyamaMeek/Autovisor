@@ -299,6 +299,6 @@
   - `Autovisor.py`、`modules/course_runner.py`、`modules/utils.py`
   - `tests/test_course_runner.py`、`tests/test_navigation.py`、`memory/`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交。
+- **Git 提交** `a8deea5178a423058501306d7a7dd0e179d925f5 fix: recover browser navigation and lesson clicks`，已推送 `origin/main`。
 
 ---

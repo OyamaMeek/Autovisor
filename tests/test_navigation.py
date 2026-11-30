@@ -287,6 +287,113 @@ class CliNavigationErrorHandlingTests(unittest.TestCase):
         )
         fake_logger.save.assert_called_once()
 
+    def _build_cli_mocks(self, course_urls):
+        fake_logger = mock.MagicMock()
+        fake_logger.filename = "/tmp/LogTest.txt"
+        fake_config = mock.MagicMock()
+        fake_config.driver = "chrome"
+        fake_config.exe_path = ""
+        fake_config.attach_existing_chrome = False
+        fake_config.username = "u"
+        fake_config.password = "p"
+        fake_config.enableAutoCaptcha = False
+        fake_config.deepseek_api_key = ""
+        fake_config.enableHideWindow = False
+        fake_config.soundOff = True
+        fake_config.limitSpeed = 1.5
+        fake_config.limitMaxTime = 0.0
+        fake_config.course_urls = list(course_urls)
+        fake_config.mirrors = {"default": "https://example.com"}
+        args = mock.MagicMock(
+            config="config.ini",
+            import_cookies=None,
+            check_browser=False,
+            check_course=None,
+            answer_exam=False,
+        )
+        return fake_logger, fake_config, args
+
+    def test_cli_rejects_exam_only_course_urls_with_clear_hint(self):
+        exam_url = "https://onlineexamh5new.zhihuishu.com/stuExamWeb.html#/webExamList?recruitId=abc"
+        fake_logger, fake_config, args = self._build_cli_mocks([exam_url])
+
+        with (
+            mock.patch.object(Autovisor, "parse_args", return_value=args),
+            mock.patch.object(Autovisor, "print_banner"),
+            mock.patch.object(Autovisor, "Logger", return_value=fake_logger),
+            mock.patch.object(Autovisor.updater, "check_for_update"),
+            mock.patch.object(Autovisor.installer, "validate_python_version"),
+            mock.patch.object(Autovisor, "Config", return_value=fake_config),
+            mock.patch.object(Autovisor.asyncio, "run") as run_mock,
+        ):
+            code = Autovisor.cli()
+
+        self.assertEqual(code, 2)
+        run_mock.assert_not_called()
+        fake_logger.error.assert_called_once()
+        error_msg = fake_logger.error.call_args.args[0]
+        self.assertIn("--answer-exam", error_msg)
+        self.assertIn("作业/考试页面链接", error_msg)
+        fake_logger.save.assert_called_once()
+
+    def test_cli_skips_exam_urls_when_video_urls_also_present(self):
+        exam_url = "https://onlineexamh5new.zhihuishu.com/stuExamWeb.html#/webExamList?recruitId=abc"
+        video_url = "https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=123"
+        fake_logger, fake_config, args = self._build_cli_mocks([exam_url, video_url])
+
+        def _fake_asyncio_run(coro):
+            coro.close()
+            return True
+
+        with (
+            mock.patch.object(Autovisor, "parse_args", return_value=args),
+            mock.patch.object(Autovisor, "print_banner"),
+            mock.patch.object(Autovisor, "Logger", return_value=fake_logger),
+            mock.patch.object(Autovisor.updater, "check_for_update"),
+            mock.patch.object(Autovisor.installer, "validate_python_version"),
+            mock.patch.object(Autovisor, "Config", return_value=fake_config),
+            mock.patch.object(Autovisor.asyncio, "run", side_effect=_fake_asyncio_run) as run_mock,
+        ):
+            code = Autovisor.cli()
+
+        self.assertEqual(code, 0)
+        run_mock.assert_called_once()
+        self.assertEqual(fake_config.course_urls, [video_url])
+        fake_logger.warn.assert_called_once()
+        self.assertIn("--answer-exam", fake_logger.warn.call_args.args[0])
+
+    def test_cli_logs_friendly_hint_on_catalog_load_error(self):
+        video_url = "https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=123"
+        fake_logger, fake_config, args = self._build_cli_mocks([video_url])
+        catalog_error = Autovisor.CatalogLoadError(
+            "课程目录加载超时（已等待 60 秒）",
+            url=video_url,
+            reason="timeout",
+            hint="请确认配置文件 [course-url] 填写的是课程视频播放页地址！",
+        )
+
+        def _fake_asyncio_run(coro):
+            coro.close()
+            raise catalog_error
+
+        with (
+            mock.patch.object(Autovisor, "parse_args", return_value=args),
+            mock.patch.object(Autovisor, "print_banner"),
+            mock.patch.object(Autovisor, "Logger", return_value=fake_logger),
+            mock.patch.object(Autovisor.updater, "check_for_update"),
+            mock.patch.object(Autovisor.installer, "validate_python_version"),
+            mock.patch.object(Autovisor, "Config", return_value=fake_config),
+            mock.patch.object(Autovisor.asyncio, "run", side_effect=_fake_asyncio_run),
+        ):
+            code = Autovisor.cli()
+
+        self.assertEqual(code, 1)
+        fake_logger.log_exception.assert_called_once_with(
+            "课程目录加载失败.", catalog_error, shift=True
+        )
+        fake_logger.error.assert_called_once_with(catalog_error.hint)
+        fake_logger.save.assert_called_once()
+
 
 @unittest.skipUnless(os.environ.get("AUTOVISOR_TEST_BROWSER") == "1", "需要显式启用真实浏览器测试")
 class BrowserNavigationRetryTests(unittest.IsolatedAsyncioTestCase):

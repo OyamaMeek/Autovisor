@@ -97,7 +97,7 @@ def catalog_candidates(course_url: str) -> tuple[CatalogSelectors, ...]:
 
 
 async def detect_catalog(
-    page: Page, course_url: str = "", timeout_ms: int = 20_000
+    page: Page, course_url: str = "", timeout_ms: int = 60_000
 ) -> CatalogSelectors:
     candidates = catalog_candidates(course_url or page.url)
     selector = ", ".join(catalog.item for catalog in candidates)

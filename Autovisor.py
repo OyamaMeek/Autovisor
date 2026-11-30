@@ -16,8 +16,11 @@ from modules.banner import print_banner
 from modules.browser import create_browser_session
 from modules.configs import Config, ConfigError
 from modules.course_runner import (
+    CatalogLoadError,
     CourseOutcome,
     detect_catalog_after_verification,
+    format_exam_url_hint,
+    is_exam_url,
     run_course,
 )
 from modules.diagnostics import check_browser, check_course
@@ -462,7 +465,10 @@ async def main(config) -> bool:
                     await goto_with_retry(page, course_url, wait_until="commit", label="播放页")
                     await page.wait_for_timeout(1500)
 
-                catalog = await detect_catalog_after_verification(page, page.url)
+                current_url = (
+                    page.url if page.url and page.url != "about:blank" else course_url
+                )
+                catalog = await detect_catalog_after_verification(page, current_url)
                 logger.info(f"检测到 {catalog.name} 课程目录.")
                 logger.context(目录类型=catalog.name)
                 logger.event("课程目录", 类型=catalog.name, 地址=page.url)
@@ -614,6 +620,17 @@ def cli() -> int:
         if not config.course_urls:
             logger.error("未检测到有效网址或不支持此类网页,请检查配置文件!")
             return 2
+        exam_urls = [url for url in config.course_urls if is_exam_url(url)]
+        if exam_urls:
+            remaining_urls = [url for url in config.course_urls if not is_exam_url(url)]
+            hint = format_exam_url_hint(exam_urls[0])
+            if not remaining_urls:
+                logger.error(hint, shift=True)
+                logger.event("配置错误", 原因="作业考试链接", 数量=len(exam_urls))
+                return 2
+            logger.warn(f"已忽略 {len(exam_urls)} 个作业/考试链接: {hint}", shift=True)
+            logger.event("配置跳过", 原因="作业考试链接", 数量=len(exam_urls))
+            config.course_urls = remaining_urls
         if not asyncio.run(main(config)):
             exit_code = 1
     except TargetClosedError as exc:
@@ -630,6 +647,10 @@ def cli() -> int:
     except PageNavigationError as exc:
         logger.log_exception("页面加载失败，已达到最大重试次数.", exc.cause, shift=True)
         logger.error(format_navigation_error_hint(exc))
+        exit_code = 1
+    except CatalogLoadError as exc:
+        logger.log_exception("课程目录加载失败.", exc, shift=True)
+        logger.error(exc.hint)
         exit_code = 1
     except Exception as exc:
         logger.log_exception("程序运行时出现未处理异常.", exc, shift=True)

@@ -1,5 +1,6 @@
 import time
 from enum import Enum
+from urllib.parse import urlparse
 
 from playwright.async_api import Page, TimeoutError
 
@@ -21,6 +22,9 @@ LESSON_CLICK_TIMEOUT_MS = 10_000
 # 目录节点在 detect_catalog 里刚确认过存在, 这里只做一次快速复核。
 CATALOG_ATTACH_TIMEOUT_MS = 5_000
 
+# 播放页 SPA 渲染、跳转或校园网慢速加载时，给课程目录识别留足等待时间。
+CATALOG_LOAD_TIMEOUT_SECONDS = 60
+
 
 class CourseOutcome(Enum):
     COMPLETED = "completed"
@@ -28,20 +32,104 @@ class CourseOutcome(Enum):
     FAILED = "failed"
 
 
+class CatalogLoadError(RuntimeError):
+    """课程目录无法加载时抛出，附带面向终端的明确排查提示。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        url: str = "",
+        reason: str = "timeout",
+        hint: str = "",
+    ):
+        self.url = url
+        self.reason = reason
+        self.hint = hint or message
+        super().__init__(message)
+
+
+def is_exam_url(url: str) -> bool:
+    parsed = urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower()
+    if host == "onlineexamh5new.zhihuishu.com" or (
+        host.endswith(".zhihuishu.com") and host.startswith("onlineexam")
+    ):
+        return True
+    path_and_fragment = f"{parsed.path}#{parsed.fragment}".lower()
+    return "/stuexamweb" in path_and_fragment or "/webexamlist" in path_and_fragment
+
+
+def format_exam_url_hint(url: str = "") -> str:
+    detail = f"（{url}）" if url else ""
+    return (
+        f"检测到作业/考试页面链接{detail}，该页面不是课程视频播放页，无法在刷课模式下运行。"
+        "如需自动完成作业或考试，请使用 --answer-exam 启动作业考试模式"
+        "（macOS: ./run_macos.sh --answer-exam；Windows: ./Autovisor.exe --answer-exam）；"
+        "如需刷视频课，请将配置文件 [course-url] 改为实际课程视频播放页地址！"
+    )
+
+
+def _format_catalog_timeout_hint(url: str, timeout_seconds: float) -> str:
+    current = (url or "").strip()
+    if is_exam_url(current):
+        return format_exam_url_hint(current)
+    if "login" in current.lower():
+        return (
+            f"课程目录加载超时（已等待 {timeout_seconds:g} 秒），页面似乎跳转回了登录页，"
+            "当前登录状态可能已失效。请重新运行并完成登录后重试！"
+        )
+    return (
+        f"课程目录加载超时（已等待 {timeout_seconds:g} 秒），未能识别到课程视频目录。"
+        "请确认配置文件 [course-url] 填写的是课程视频播放页地址（而非作业/考试页或课程列表页），"
+        "并检查浏览器中课程页是否已正常加载或存在待处理弹窗/安全验证！"
+    )
+
+
 async def detect_catalog_after_verification(
-    page: Page, course_url: str
+    page: Page,
+    course_url: str,
+    timeout_seconds: float = CATALOG_LOAD_TIMEOUT_SECONDS,
 ) -> CatalogSelectors:
-    deadline = time.monotonic() + 20
+    def _current_url() -> str:
+        page_url = getattr(page, "url", "")
+        if isinstance(page_url, str) and page_url and page_url != "about:blank":
+            return page_url
+        return course_url
+
+    for candidate_url in (course_url, _current_url()):
+        if is_exam_url(candidate_url):
+            raise CatalogLoadError(
+                "当前链接为作业/考试页面，无法在刷课模式下加载课程目录",
+                url=candidate_url,
+                reason="exam_url",
+                hint=format_exam_url_hint(candidate_url),
+            )
+
+    deadline = time.monotonic() + timeout_seconds
     while True:
+        current_url = _current_url()
+        if is_exam_url(current_url):
+            raise CatalogLoadError(
+                "当前页面已跳转到作业/考试页面，无法在刷课模式下加载课程目录",
+                url=current_url,
+                reason="exam_url",
+                hint=format_exam_url_hint(current_url),
+            )
         if await has_visible_verification(page):
             await wait_until_verification_hidden(page)
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + timeout_seconds
         remaining_ms = int(max(0, deadline - time.monotonic()) * 1000)
         if remaining_ms <= 0:
-            raise RuntimeError("课程目录加载超时，且未检测到可处理的安全验证")
+            raise CatalogLoadError(
+                f"课程目录加载超时（已等待 {timeout_seconds:g} 秒），且未检测到可处理的安全验证",
+                url=current_url,
+                reason="timeout",
+                hint=_format_catalog_timeout_hint(current_url, timeout_seconds),
+            )
         try:
             return await detect_catalog(
-                page, course_url, timeout_ms=min(1000, remaining_ms)
+                page, current_url, timeout_ms=min(1000, remaining_ms)
             )
         except RuntimeError:
             continue

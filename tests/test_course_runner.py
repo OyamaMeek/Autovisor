@@ -6,6 +6,11 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
 
 from modules import course_runner
+from modules.course_runner import (
+    CATALOG_LOAD_TIMEOUT_SECONDS,
+    CatalogLoadError,
+    is_exam_url,
+)
 from modules.lesson_navigation import LEGACY_CATALOG, WISDOM_CATALOG
 
 
@@ -105,6 +110,110 @@ class ClickLessonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lesson.clicks, 2)
         wait_verify.assert_awaited_once()
         dismiss.assert_not_awaited()
+
+
+class _FakePage:
+    def __init__(self, url: str = ""):
+        self.url = url
+
+
+class CatalogDetectionTests(unittest.IsolatedAsyncioTestCase):
+    def test_identifies_exam_urls_without_matching_video_courses(self):
+        exam_urls = (
+            "https://onlineexamh5new.zhihuishu.com/stuExamWeb.html#/webExamList?recruitId=abc",
+            "https://onlineexamh5new.zhihuishu.com/stuExamWeb.html#/webExamList/dohomework/1/2/3/4/5/6",
+            "https://onlineexamh5.zhihuishu.com/stuExamWeb.html#/webExamList",
+        )
+        video_urls = (
+            "https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=123",
+            "https://studywisdomh5.zhihuishu.com/study?id=123",
+            "https://fusioncourseh5.zhihuishu.com/study?id=123",
+            "https://hike.zhihuishu.com/course/123",
+        )
+        for url in exam_urls:
+            with self.subTest(exam_url=url):
+                self.assertTrue(is_exam_url(url))
+        for url in video_urls:
+            with self.subTest(video_url=url):
+                self.assertFalse(is_exam_url(url))
+
+    def test_catalog_load_timeout_is_extended_to_60_seconds(self):
+        self.assertEqual(CATALOG_LOAD_TIMEOUT_SECONDS, 60)
+
+    async def test_exam_url_fails_immediately_with_clear_hint(self):
+        exam_url = "https://onlineexamh5new.zhihuishu.com/stuExamWeb.html#/webExamList?recruitId=abc"
+        page = _FakePage(exam_url)
+        with patch.object(
+            course_runner, "detect_catalog", new=AsyncMock()
+        ) as detect, patch.object(
+            course_runner, "has_visible_verification", new=AsyncMock(return_value=False)
+        ):
+            with self.assertRaises(CatalogLoadError) as ctx:
+                await course_runner.detect_catalog_after_verification(page, exam_url)
+        detect.assert_not_awaited()
+        self.assertEqual(ctx.exception.reason, "exam_url")
+        self.assertIn("--answer-exam", ctx.exception.hint)
+        self.assertIn("[course-url]", ctx.exception.hint)
+
+    async def test_catalog_timeout_waits_full_extended_window_and_gives_actionable_hint(self):
+        course_url = "https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=123"
+        page = _FakePage(course_url)
+        clock = iter([0.0, 10.0, 30.0, 59.5, 60.0])
+
+        with patch.object(
+            course_runner.time, "monotonic", side_effect=lambda: next(clock)
+        ), patch.object(
+            course_runner, "has_visible_verification", new=AsyncMock(return_value=False)
+        ), patch.object(
+            course_runner,
+            "detect_catalog",
+            new=AsyncMock(side_effect=RuntimeError("timeout")),
+        ) as detect:
+            with self.assertRaises(CatalogLoadError) as ctx:
+                await course_runner.detect_catalog_after_verification(page, course_url)
+
+        self.assertEqual(detect.await_count, 3)
+        self.assertEqual(detect.await_args_list[-1].kwargs["timeout_ms"], 500)
+        self.assertEqual(ctx.exception.reason, "timeout")
+        self.assertIn("60 秒", ctx.exception.hint)
+        self.assertIn("[course-url]", ctx.exception.hint)
+
+    async def test_catalog_timeout_on_login_page_hints_relogin(self):
+        login_url = "https://login.zhihuishu.com/?origin=zhs"
+        page = _FakePage(login_url)
+        clock = iter([0.0, 61.0])
+
+        with patch.object(
+            course_runner.time, "monotonic", side_effect=lambda: next(clock)
+        ), patch.object(
+            course_runner, "has_visible_verification", new=AsyncMock(return_value=False)
+        ):
+            with self.assertRaises(CatalogLoadError) as ctx:
+                await course_runner.detect_catalog_after_verification(page, login_url)
+
+        self.assertIn("登录页", ctx.exception.hint)
+
+    async def test_verification_resets_catalog_deadline_and_recovers(self):
+        course_url = "https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=123"
+        page = _FakePage(course_url)
+        # First pass starts at 0.0; verification resolves at 55.0 and resets deadline to 115.0;
+        # next check at 80.0 still has 35s left and succeeds.
+        clock = iter([0.0, 55.0, 80.0])
+
+        with patch.object(
+            course_runner.time, "monotonic", side_effect=lambda: next(clock)
+        ), patch.object(
+            course_runner, "has_visible_verification", new=AsyncMock(return_value=True)
+        ), patch.object(
+            course_runner, "wait_until_verification_hidden", new=AsyncMock()
+        ) as wait_verify, patch.object(
+            course_runner, "detect_catalog", new=AsyncMock(return_value=WISDOM_CATALOG)
+        ) as detect:
+            catalog = await course_runner.detect_catalog_after_verification(page, course_url)
+
+        self.assertIs(catalog, WISDOM_CATALOG)
+        wait_verify.assert_awaited_once()
+        detect.assert_awaited_once()
 
 
 @unittest.skipUnless(os.environ.get("AUTOVISOR_TEST_BROWSER") == "1", "需要显式启用真实浏览器测试")

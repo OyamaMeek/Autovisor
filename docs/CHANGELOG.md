@@ -313,10 +313,11 @@
   - 从 `3.19.3` 起自动递增版本，将同一版本用于 Windows 程序、ZIP 和 Release 标签。标签指向触发构建的提交。
   - 发布触发条件、版本生成与解析、`actionlint`、Bash 语法、锁文件及 CLI 帮助检查通过。
   - 启用真实 Chrome 的本地测试共 170 项，167 项通过、3 项按条件跳过。
+  - 首次推送触发 [Windows Release 工作流](https://github.com/OyamaMeek/Autovisor/actions/runs/46434125042)，通过测试、打包和解压检查并自动发布 [3.19.3](https://github.com/OyamaMeek/Autovisor/releases/tag/3.19.3)。远端标签指向该次推送的提交。
 
 - **涉及文件**
   - `.github/workflows/release.yml`、`README.md`、`memory/`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交。
+- **Git 提交** `d1ca440df9ab7728aa759e82541b9a156d386f29 feat(release): publish Windows builds on every main push`，已推送 `origin/main`。
 
 ---

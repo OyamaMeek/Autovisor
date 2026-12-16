@@ -336,6 +336,6 @@
   - `modules/configs.py`、`Autovisor.py`、`GUI.py`、`config.ini.example`、`config.macos.ini.example`、`README.md`
   - `tests/test_accounts.py`、`tests/test_login.py`、`memory/`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交
+- **Git 提交** `d1170a477a32260995de9f5569bda76dd39920ac feat: select a login account in the configuration file`
 
 ---

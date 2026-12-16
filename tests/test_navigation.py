@@ -247,6 +247,7 @@ class CliNavigationErrorHandlingTests(unittest.TestCase):
             "https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=123"
         ]
         fake_config.mirrors = {"default": "https://example.com"}
+        fake_config.enabled_accounts.return_value = [fake_config]
 
         nav_error = Autovisor.PageNavigationError(
             fake_config.course_urls[0],
@@ -304,6 +305,7 @@ class CliNavigationErrorHandlingTests(unittest.TestCase):
         fake_config.limitMaxTime = 0.0
         fake_config.course_urls = list(course_urls)
         fake_config.mirrors = {"default": "https://example.com"}
+        fake_config.enabled_accounts.return_value = [fake_config]
         args = mock.MagicMock(
             config="config.ini",
             import_cookies=None,

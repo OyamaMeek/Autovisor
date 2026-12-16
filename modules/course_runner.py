@@ -66,7 +66,7 @@ def format_exam_url_hint(url: str = "") -> str:
         f"检测到作业/考试页面链接{detail}，该页面不是课程视频播放页，无法在刷课模式下运行。"
         "如需自动完成作业或考试，请使用 --answer-exam 启动作业考试模式"
         "（macOS: ./run_macos.sh --answer-exam；Windows: ./Autovisor.exe --answer-exam）；"
-        "如需刷视频课，请将配置文件 [course-url] 改为实际课程视频播放页地址！"
+        "请在对应账号的 [course-url:编号]（旧配置为 [course-url]）中填写课程视频播放页地址。"
     )
 
 
@@ -81,7 +81,7 @@ def _format_catalog_timeout_hint(url: str, timeout_seconds: float) -> str:
         )
     return (
         f"课程目录加载超时（已等待 {timeout_seconds:g} 秒），未能识别到课程视频目录。"
-        "请确认配置文件 [course-url] 填写的是课程视频播放页地址（而非作业/考试页或课程列表页），"
+        "请确认对应账号的 [course-url:编号]（旧配置为 [course-url]）中填写了课程视频播放页地址，"
         "并检查浏览器中课程页是否已正常加载或存在待处理弹窗/安全验证！"
     )
 

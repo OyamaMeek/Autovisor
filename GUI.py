@@ -5,14 +5,14 @@ from tkinter import ttk, messagebox
 import tkinter as tk
 import sv_ttk
 
-from modules.configs import ConfigError, get_account_section
+from modules.configs import ConfigError, get_account_sections
 
 # === 配置文件初始化 ===
 config = configparser.ConfigParser(interpolation=None)
 config_file = 'config.ini'
 config.read(config_file, encoding="utf-8-sig")
 try:
-    account_section = get_account_section(config)
+    account_section, course_section = get_account_sections(config)[0]
 except ConfigError as exc:
     messagebox.showerror("账号配置错误", str(exc))
     raise SystemExit(1)
@@ -78,7 +78,7 @@ def read_inputs():
 
 def save_config():
     inputs = read_inputs()
-    config.set('course-url', 'URL1', inputs['course_url'])
+    config.set(course_section, 'URL1', inputs['course_url'])
     config.set(account_section, 'username', inputs['username'])
     config.set(account_section, 'password', inputs['password'])
     config.set(account_section, 'school', inputs['school'])
@@ -133,7 +133,7 @@ school_entry.grid(row=3, column=3)
 
 ttk.Label(frame, text="课程链接：", font=("Microsoft YaHei", 10)).grid(row=4, column=1)
 course_entry = ttk.Entry(frame)
-course_entry.insert(0, config.get('course-url', 'URL1', fallback=''))
+course_entry.insert(0, config.get(course_section, 'URL1', fallback=''))
 course_entry.grid(row=4, column=3)
 
 ttk.Label(frame, text="时长限制：", font=("Microsoft YaHei", 10)).grid(row=5, column=1)

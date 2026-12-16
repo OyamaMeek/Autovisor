@@ -16,7 +16,7 @@ class ConfigTests(unittest.TestCase):
         ini = configparser.ConfigParser()
         ini.read(root / "config.ini.example", encoding="utf-8")
         valid_url = "https://studyvideoh5.zhihuishu.com/"
-        ini["course-url"] = {"URL1": " ", "URL2": "invalid", "URL3": valid_url}
+        ini["course-url:1"] = {"URL1": " ", "URL2": "invalid", "URL3": valid_url}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.ini"
             with path.open("w", encoding="utf-8") as file:

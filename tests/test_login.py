@@ -14,6 +14,7 @@ from modules.configs import Config
 from modules.login import is_login_page
 from modules.slider import image_to_display_point
 from Autovisor import init_page
+from tests.test_config import CONFIG
 
 
 class LoginUrlTests(unittest.TestCase):
@@ -94,12 +95,15 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(school=school), tempfile.TemporaryDirectory() as directory:
                 config_path = Path(directory) / "config.ini"
                 ini = configparser.ConfigParser()
-                ini.read(repo / "config.ini.example", encoding="utf-8")
-                ini["course-url"] = {}
-                ini["user-account"] = {"username": account, "password": "test-password"}
                 if school:
-                    ini["user-account"] = {"active": "学校"}
-                    ini["user-account:学校"] = {"username": account, "password": "test-password", "school": school}
+                    ini.read(repo / "config.ini.example", encoding="utf-8")
+                    ini["user-account:1"]["active"] = "0"
+                    ini["user-account:3"] = {
+                        "active": "1", "username": account, "password": "test-password", "school": school,
+                    }
+                else:
+                    ini.read_string(CONFIG)
+                    ini["user-account"] = {"username": account, "password": "test-password"}
                 with config_path.open("w", encoding="utf-8") as file:
                     ini.write(file)
                 config = Config(config_path, repo / "data/mirrors.json")

@@ -70,26 +70,30 @@ cp config.macos.ini.example config.macos.ini
 
 ## 登录与答题配置
 
-### 多账号切换
+### 五个账号与独立课程列表
 
-在 `config.ini`（macOS 使用 `config.macos.ini`）的 `[user-account]` 中设置 `active`，每次启动只使用一个账号。留空或省略时沿用原账号和 `data/cookies.json`。例如，以下配置启用备用账号。
+`config.ini`（macOS 使用 `config.macos.ini`）预留 1 到 5 号账号。每组用 `active = 1` 启用，`active = 0` 停用。默认只启用 1 号。保存并重新启动后，程序按编号依次运行所有启用的账号。
+
+例如，启用 2 号账号时，在下面两段中填写它的登录信息和课程播放页链接。若只想运行 2 号，把其他四组的 `active` 都设为 `0`。
 
 ```ini
-[user-account]
-active = 备用
+[user-account:2]
+active = 1
 username =
 password =
 school =
 
-[user-account:备用]
-username =
-password =
-school =
+[course-url:2]
+URL1 =
+URL2 =
+URL3 =
+URL4 =
+URL5 =
 ```
 
-在对应段填写登录信息。要增加账号，复制备用账号段，把冒号后的名称换成新别名。切换时只需修改 `active` 并重新启动程序。别名必须与段名完全一致。图形配置工具会显示并编辑当前选中的账号。
+每个账号只读取同编号的课程列表，空行会跳过。超过五门可继续添加 `URL6`、`URL7` 等。图形工具编辑第一个启用账号的登录信息和第一条课程链接，其余内容直接在配置文件中填写。
 
-每个别名独立保存 Cookie，首次使用、移动配置文件或更换用户名、学校后需要重新登录。手动登录或使用 `--import-cookies` 时，请确认登录信息属于当前账号。指定别名时请保持 `attachExistingChrome = False`。所有账号共用课程链接、播放设置和 DeepSeek 配置。
+各组独立保存 Cookie，首次使用编号账号时需要重新登录。请保持 `attachExistingChrome = False`。手动登录时请核对当前编号，使用 `--import-cookies` 时只启用目标账号。播放设置和 DeepSeek 配置由所有账号共用。旧版单账号和别名配置仍可使用。
 
 ### 学号登录
 
@@ -141,9 +145,9 @@ Windows x64 用户请在发布页下载 `Autovisor-<版本>-windows-amd64.zip`�
    - 首次会检查并下载运行时依赖 (numpy、opencv-python), 等后台日志跑完即可; 下载失败会自动换用 `data/mirrors.json` 里的下一个镜像.
    - 报 `ModuleNotFoundError` / `ImportError: numpy...` 时, 删掉 `packages/` 目录重新运行.
 
-3. 提示 **未检测到有效网址** / 一直**等待登录完成** ?
+3. 提示 **未填写有效课程链接** / 一直**等待登录完成** ?
 
-   - `[course-url]` 要填**课程播放页**的地址 (能直接看到课程视频的页面), 不要填课程首页.
+   - 在与账号编号一致的课程段（如 `[course-url:1]`）填写能直接看到视频的**课程播放页**地址。
    - 登录页改版导致的等待已在最新版修复, 请先升级到最新发行版.
 
 4. 登录时还是要手动过滑块?

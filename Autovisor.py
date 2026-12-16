@@ -55,9 +55,6 @@ from modules.utils import (
 )
 from modules.version import __version__
 
-# 获取全局事件循环
-event_loop_verify = asyncio.Event()
-event_loop_answer = asyncio.Event()
 COOKIE_PATH = get_runtime_path("data", "cookies.json")
 ZHS_COOKIE_URLS = [
     "https://www.zhihuishu.com",
@@ -419,6 +416,8 @@ async def run_exam_mode(config) -> None:
 
 async def main(config) -> bool:
     modules, tasks = [], []
+    event_loop_verify = asyncio.Event()
+    event_loop_answer = asyncio.Event()
     playback_enabled = asyncio.Event()
     all_courses_complete = True
     run_ok = True
@@ -569,6 +568,64 @@ def parse_args():
     return parser.parse_args()
 
 
+def run_account(config: Config, args: argparse.Namespace) -> int:
+    cookie_path = login_cookie_path(config)
+    logger.context(配置文件=config.config_path, 账号配置=config.account_section)
+    if config.account_section != "user-account":
+        logger.info(f"本次使用账号配置 [{config.account_section}]")
+    logger.event(
+        "运行配置",
+        驱动=config.driver,
+        浏览器路径=config.exe_path or "默认",
+        连接现有浏览器=config.attach_existing_chrome,
+        账号="已填写" if config.username else "未填写",
+        密码="已填写" if config.password else "未填写",
+        自动滑块=config.enableAutoCaptcha,
+        自动答题=bool(config.deepseek_api_key),
+        隐藏窗口=config.enableHideWindow,
+        静音=config.soundOff,
+        倍速=config.limitSpeed,
+        时限分钟=config.limitMaxTime,
+        课程数=len(config.course_urls),
+        镜像源=len(config.mirrors),
+    )
+    for index, course_url in enumerate(config.course_urls, 1):
+        logger.event("课程地址", 序号=f"{index}/{len(config.course_urls)}", 地址=course_url)
+    if args.import_cookies:
+        from modules.utils import import_zhihuishu_cookies
+
+        count = import_zhihuishu_cookies(args.import_cookies, cookie_path)
+        logger.info(f"已安全导入 {count} 条智慧树 Cookie.", shift=True)
+        return 0
+    if args.check_browser:
+        return asyncio.run(check_browser(config, logger, cookie_path))
+    if args.check_course:
+        return asyncio.run(
+            check_course(args.check_course, config, logger, cookie_path)
+        )
+    if args.answer_exam:
+        if not config.deepseek_api_key:
+            logger.error("请在配置文件的 [deepseek] 中填写 api_key 后再启动作业考试模式。", shift=True)
+            return 2
+        asyncio.run(run_exam_mode(config))
+        return 0
+    if not config.course_urls:
+        logger.error(f"[{config.course_section}] 未填写有效课程链接，跳过本账号。")
+        return 2
+    exam_urls = [url for url in config.course_urls if is_exam_url(url)]
+    if exam_urls:
+        remaining_urls = [url for url in config.course_urls if not is_exam_url(url)]
+        hint = format_exam_url_hint(exam_urls[0])
+        if not remaining_urls:
+            logger.error(hint, shift=True)
+            logger.event("配置错误", 原因="作业考试链接", 数量=len(exam_urls))
+            return 2
+        logger.warn(f"已忽略 {len(exam_urls)} 个作业/考试链接: {hint}", shift=True)
+        logger.event("配置跳过", 原因="作业考试链接", 数量=len(exam_urls))
+        config.course_urls = remaining_urls
+    return 0 if asyncio.run(main(config)) else 1
+
+
 def cli() -> int:
     global logger
     args = parse_args()
@@ -594,63 +651,13 @@ def cli() -> int:
         base_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
         config_path = args.config or os.path.join(base_dir, "config.ini")
         mirrors_path = os.path.join(base_dir, "data", "mirrors.json")
-        config = Config(config_path, mirrors_path)
-        cookie_path = login_cookie_path(config)
-        logger.context(配置文件=config_path)
-        if config.account_section != "user-account":
-            logger.info(f"本次使用账号配置 [{config.account_section}]")
-        logger.event(
-            "运行配置",
-            驱动=config.driver,
-            浏览器路径=config.exe_path or "默认",
-            连接现有浏览器=config.attach_existing_chrome,
-            账号="已填写" if config.username else "未填写",
-            密码="已填写" if config.password else "未填写",
-            自动滑块=config.enableAutoCaptcha,
-            自动答题=bool(config.deepseek_api_key),
-            隐藏窗口=config.enableHideWindow,
-            静音=config.soundOff,
-            倍速=config.limitSpeed,
-            时限分钟=config.limitMaxTime,
-            课程数=len(config.course_urls),
-            镜像源=len(config.mirrors),
-        )
-        for index, course_url in enumerate(config.course_urls, 1):
-            logger.event("课程地址", 序号=f"{index}/{len(config.course_urls)}", 地址=course_url)
-        if args.import_cookies:
-            from modules.utils import import_zhihuishu_cookies
-
-            count = import_zhihuishu_cookies(args.import_cookies, cookie_path)
-            logger.info(f"已安全导入 {count} 条智慧树 Cookie.", shift=True)
-            return 0
-        if args.check_browser:
-            return asyncio.run(check_browser(config, logger, cookie_path))
-        if args.check_course:
-            return asyncio.run(
-                check_course(args.check_course, config, logger, cookie_path)
-            )
-        if args.answer_exam:
-            if not config.deepseek_api_key:
-                logger.error("请在配置文件的 [deepseek] 中填写 api_key 后再启动作业考试模式。", shift=True)
-                return 2
-            asyncio.run(run_exam_mode(config))
-            return 0
-        if not config.course_urls:
-            logger.error("未检测到有效网址或不支持此类网页,请检查配置文件!")
-            return 2
-        exam_urls = [url for url in config.course_urls if is_exam_url(url)]
-        if exam_urls:
-            remaining_urls = [url for url in config.course_urls if not is_exam_url(url)]
-            hint = format_exam_url_hint(exam_urls[0])
-            if not remaining_urls:
-                logger.error(hint, shift=True)
-                logger.event("配置错误", 原因="作业考试链接", 数量=len(exam_urls))
-                return 2
-            logger.warn(f"已忽略 {len(exam_urls)} 个作业/考试链接: {hint}", shift=True)
-            logger.event("配置跳过", 原因="作业考试链接", 数量=len(exam_urls))
-            config.course_urls = remaining_urls
-        if not asyncio.run(main(config)):
-            exit_code = 1
+        accounts = Config(config_path, mirrors_path).enabled_accounts()
+        if args.import_cookies and len(accounts) != 1:
+            raise ConfigError("导入 Cookie 时只能启用一个账号，请将其他账号设为 active = 0。")
+        for account in accounts:
+            result = run_account(account, args)
+            if result:
+                exit_code = result
     except TargetClosedError as exc:
         if "BrowserType.launch" in repr(exc):
             logger.log_exception("浏览器相关流程异常结束.", exc)
@@ -660,7 +667,6 @@ def cli() -> int:
         exit_code = 1
     except ConfigError as exc:
         logger.error(f"配置文件无效: {exc}", shift=True)
-        logger.info("请完整解压发行包，并确保 config.ini 与 Autovisor.exe 位于同一目录。")
         exit_code = 1
     except PageNavigationError as exc:
         logger.log_exception("页面加载失败，已达到最大重试次数.", exc.cause, shift=True)

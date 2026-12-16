@@ -339,3 +339,21 @@
 - **Git 提交** `d1170a477a32260995de9f5569bda76dd39920ac feat: select a login account in the configuration file`
 
 ---
+
+## [2026-12-16 22:14] 五个账号独立启停与课程列表
+
+- **需求/问题描述**
+  > 预留五个账号，每组各自填写课程链接，active 设为 1 启用、0 停用。
+
+- **实际实现的功能与改动**
+  - 两份模板各提供五组账号及课程段，每组预留五行链接并可扩展。按编号顺序运行启用账号，隔离浏览器会话和 Cookie，保留旧配置兼容性。
+  - 图形工具编辑第一个启用账号及其首条课程链接。导入 Cookie 时检查目标账号唯一。
+  - 两份模板各 32 种开关组合、CLI、Tk、编译、Bash 语法及 Git 差异检查通过。启用 Chrome 的全量测试 199 项通过、3 项按条件跳过。
+
+- **涉及文件**
+  - `Autovisor.py`、`GUI.py`、`modules/configs.py`、`modules/course_runner.py`、`config.ini.example`、`config.macos.ini.example`
+  - `tests/test_accounts.py`、`tests/test_configs.py`、`tests/test_login.py`、`tests/test_navigation.py`、`README.md`、`memory/`、`docs/CHANGELOG.md`
+
+- **Git 提交** 待提交
+
+---

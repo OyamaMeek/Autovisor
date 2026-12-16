@@ -1,17 +1,71 @@
-[user-account]
-;active 留空使用本段账号，填 备用 则使用 [user-account:备用]，重启后生效
-active =
+;active = 1 启用，active = 0 停用。多个账号按编号依次运行
+;每个账号只使用同编号的课程列表，可继续添加 URL6、URL7 等
+[user-account:1]
+active = 1
 ;学校留空时 username 填手机号，填写学校全称时 username 填学号
 ;账号或密码留空则在浏览器中手动登录
 username =
 password =
 school =
 
-;可以复制此段并更换别名，每个别名单独保存登录状态
-[user-account:备用]
+[course-url:1]
+URL1 =
+URL2 =
+URL3 =
+URL4 =
+URL5 =
+
+[user-account:2]
+active = 0
 username =
 password =
 school =
+
+[course-url:2]
+URL1 =
+URL2 =
+URL3 =
+URL4 =
+URL5 =
+
+[user-account:3]
+active = 0
+username =
+password =
+school =
+
+[course-url:3]
+URL1 =
+URL2 =
+URL3 =
+URL4 =
+URL5 =
+
+[user-account:4]
+active = 0
+username =
+password =
+school =
+
+[course-url:4]
+URL1 =
+URL2 =
+URL3 =
+URL4 =
+URL5 =
+
+[user-account:5]
+active = 0
+username =
+password =
+school =
+
+[course-url:5]
+URL1 =
+URL2 =
+URL3 =
+URL4 =
+URL5 =
 
 [browser-option]
 ;macOS 默认启动独立 Chrome，EXE_PATH 通常留空
@@ -35,10 +89,3 @@ api_key =
 limitMaxTime = 0
 limitSpeed = 1.5
 soundOff = True
-
-[course-url]
-URL1 =
-URL2 =
-URL3 =
-URL4 =
-URLn =

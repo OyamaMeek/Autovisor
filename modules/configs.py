@@ -1,5 +1,6 @@
 # encoding=utf-8
 import configparser
+import hashlib
 import json
 import os
 import re
@@ -8,6 +9,17 @@ import sys
 
 class ConfigError(Exception):
     pass
+
+
+def get_account_section(config: configparser.ConfigParser) -> str:
+    active = config.get("user-account", "active", raw=True, fallback="").strip()
+    section = f"user-account:{active}" if active else "user-account"
+    if not config.has_section(section):
+        raise ConfigError(f"找不到账号配置段 [{section}]，请检查 [user-account] 的 active 设置。")
+    for field in ("username", "password"):
+        if not config.has_option(section, field):
+            raise ConfigError(f"[{section}] 缺少 {field}，手动登录时请保留该项并留空。")
+    return section
 
 
 class Config:
@@ -19,14 +31,22 @@ class Config:
             # 用户常量
             self._read_config()
             self.driver = self.get_driver()
-            self.username = self._config.get('user-account', 'username', raw=True)
-            self.password = self._config.get('user-account', 'password', raw=True)
-            self.school = self._config.get('user-account', 'school', raw=True, fallback='').strip()
+            self.account_section = get_account_section(self._config)
+            self.username = self._config.get(self.account_section, 'username', raw=True)
+            self.password = self._config.get(self.account_section, 'password', raw=True)
+            self.school = self._config.get(self.account_section, 'school', raw=True, fallback='').strip()
+            self.cookie_filename = "cookies.json"
+            if self.account_section != "user-account":
+                identity = json.dumps([os.path.realpath(config_path), self.account_section, self.school, self.username])
+                digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+                self.cookie_filename = f"cookies-{digest}.json"
             if self.school:
                 self.login_url = "https://login.zhihuishu.com/?origin=zhs"
             # 浏览器选项
             self.exe_path = self._config.get('browser-option', 'EXE_PATH', raw=True)
             self.attach_existing_chrome = self.get_bool_field('browser-option', 'attachExistingChrome', fallback=False)
+            if self.attach_existing_chrome and self.account_section != "user-account":
+                raise ConfigError("现有 Chrome 会复用浏览器登录状态，指定账号时请将 attachExistingChrome 设为 False。")
             self.cdp_url = self._config.get('browser-option', 'cdpUrl', raw=True, fallback='http://127.0.0.1:9222').strip()
             # 脚本选项
             self.enableAutoCaptcha = self.get_bool_field('script-option', 'enableAutoCaptcha')

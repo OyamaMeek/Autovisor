@@ -70,9 +70,30 @@ cp config.macos.ini.example config.macos.ini
 
 ## 登录与答题配置
 
+### 多账号切换
+
+在 `config.ini`（macOS 使用 `config.macos.ini`）的 `[user-account]` 中设置 `active`，每次启动只使用一个账号。留空或省略时沿用原账号和 `data/cookies.json`。例如，以下配置启用备用账号。
+
+```ini
+[user-account]
+active = 备用
+username =
+password =
+school =
+
+[user-account:备用]
+username =
+password =
+school =
+```
+
+在对应段填写登录信息。要增加账号，复制备用账号段，把冒号后的名称换成新别名。切换时只需修改 `active` 并重新启动程序。别名必须与段名完全一致。图形配置工具会显示并编辑当前选中的账号。
+
+每个别名独立保存 Cookie，首次使用、移动配置文件或更换用户名、学校后需要重新登录。手动登录或使用 `--import-cookies` 时，请确认登录信息属于当前账号。指定别名时请保持 `attachExistingChrome = False`。所有账号共用课程链接、播放设置和 DeepSeek 配置。
+
 ### 学号登录
 
-在 `config.ini`（macOS 使用 `config.macos.ini`）的 `[user-account]` 中，将 `username` 填为学号，并填写 `password` 和 `school`。`school` 填智慧树登录页下拉列表中显示的学校全称。使用图形配置工具时，填写 **手机号或学号**、**密码** 和 **学校全称**。
+在当前账号段中，将 `username` 填为学号，并填写 `password` 和 `school`。`school` 填智慧树登录页下拉列表中显示的学校全称。使用图形配置工具时，填写 **手机号或学号**、**密码** 和 **学校全称**。
 
 `school` 留空时，`username` 填手机号。账号或密码留空时，在浏览器中手动登录。
 

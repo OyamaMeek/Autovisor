@@ -5,10 +5,17 @@ from tkinter import ttk, messagebox
 import tkinter as tk
 import sv_ttk
 
+from modules.configs import ConfigError, get_account_section
+
 # === 配置文件初始化 ===
 config = configparser.ConfigParser(interpolation=None)
 config_file = 'config.ini'
-config.read(config_file, encoding="utf-8")
+config.read(config_file, encoding="utf-8-sig")
+try:
+    account_section = get_account_section(config)
+except ConfigError as exc:
+    messagebox.showerror("账号配置错误", str(exc))
+    raise SystemExit(1)
 
 # === 默认配置 ===
 default_driver = "Chrome"
@@ -69,12 +76,12 @@ def read_inputs():
     }
 
 
-def save_and_run():
+def save_config():
     inputs = read_inputs()
     config.set('course-url', 'URL1', inputs['course_url'])
-    config.set('user-account', 'username', inputs['username'])
-    config.set('user-account', 'password', inputs['password'])
-    config.set('user-account', 'school', inputs['school'])
+    config.set(account_section, 'username', inputs['username'])
+    config.set(account_section, 'password', inputs['password'])
+    config.set(account_section, 'school', inputs['school'])
     config.set('browser-option', 'driver', default_driver)
     config.set('browser-option', 'exe_path', default_exepath)
     config.set('script-option', 'enableautocaptcha', inputs['auto_captcha'])
@@ -89,12 +96,15 @@ def save_and_run():
     with open(config_file, 'w', encoding="utf-8") as f:
         config.write(f)
 
+
+def save_and_run():
+    save_config()
     launch_script_in_thread()
 
 
 # === GUI 构建 ===
 root = tk.Tk()
-root.title("智慧树刷课助手")
+root.title(f"智慧树刷课助手 · [{account_section}]")
 root.geometry("660x510+80+60")
 root.resizable(False, False)
 sv_ttk.set_theme("light")
@@ -108,19 +118,22 @@ ttk.Label(frame, text="必要配置:", font=("Microsoft YaHei", 15)).grid(row=0,
 
 ttk.Label(frame, text="手机号或学号：", font=("Microsoft YaHei", 10)).grid(row=1, column=1)
 username_entry = ttk.Entry(frame)
+username_entry.insert(0, config.get(account_section, 'username'))
 username_entry.grid(row=1, column=3)
 
 ttk.Label(frame, text="密码：", font=("Microsoft YaHei", 10)).grid(row=2, column=1)
 password_entry = ttk.Entry(frame, show='*')
+password_entry.insert(0, config.get(account_section, 'password'))
 password_entry.grid(row=2, column=3)
 
 ttk.Label(frame, text="学校全称（学号登录时填写）：", font=("Microsoft YaHei", 10)).grid(row=3, column=1)
 school_entry = ttk.Entry(frame)
-school_entry.insert(0, config.get('user-account', 'school', fallback=''))
+school_entry.insert(0, config.get(account_section, 'school', fallback=''))
 school_entry.grid(row=3, column=3)
 
 ttk.Label(frame, text="课程链接：", font=("Microsoft YaHei", 10)).grid(row=4, column=1)
 course_entry = ttk.Entry(frame)
+course_entry.insert(0, config.get('course-url', 'URL1', fallback=''))
 course_entry.grid(row=4, column=3)
 
 ttk.Label(frame, text="时长限制：", font=("Microsoft YaHei", 10)).grid(row=5, column=1)
@@ -181,4 +194,5 @@ direct_button.pack(side=tk.RIGHT, padx=10)
 # 回车绑定
 root.bind('<Return>', lambda event: save_and_run())
 
-root.mainloop()
+if __name__ == "__main__":
+    root.mainloop()

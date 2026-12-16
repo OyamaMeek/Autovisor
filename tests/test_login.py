@@ -43,6 +43,22 @@ class LoginUrlTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("AUTOVISOR_TEST_BROWSER") == "1", "需要显式启用真实浏览器测试")
 class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
+    async def test_identical_browser_cookies_are_saved_for_each_account(self):
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(channel="chrome", headless=True)
+            context = await browser.new_context()
+            await context.add_cookies([{
+                "name": "session", "value": "shared", "domain": ".zhihuishu.com", "path": "/",
+            }])
+            with tempfile.TemporaryDirectory() as directory, patch.object(
+                Autovisor, "logger", Autovisor.Logger(), create=True
+            ):
+                for name in ("first.json", "second.json"):
+                    path = Path(directory) / name
+                    await Autovisor.persist_login_cookies(context, path)
+                    self.assertEqual(Autovisor.load_cookies(path), await context.cookies())
+            await browser.close()
+
     async def test_configured_school_submits_student_form_and_old_config_submits_phone_form(self):
         form = """
             <div role="tab" id="tab-2" onclick="
@@ -82,7 +98,8 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
                 ini["course-url"] = {}
                 ini["user-account"] = {"username": account, "password": "test-password"}
                 if school:
-                    ini["user-account"]["school"] = school
+                    ini["user-account"] = {"active": "学校"}
+                    ini["user-account:学校"] = {"username": account, "password": "test-password", "school": school}
                 with config_path.open("w", encoding="utf-8") as file:
                     ini.write(file)
                 config = Config(config_path, repo / "data/mirrors.json")

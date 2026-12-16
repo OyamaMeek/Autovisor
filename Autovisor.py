@@ -211,26 +211,30 @@ def _cookies_signature(cookies):
     )
 
 
-def remember_login_cookies(cookies) -> None:
+def login_cookie_path(config: Config) -> str:
+    return get_runtime_path("data", config.cookie_filename)
+
+
+def remember_login_cookies(cookies, cookie_path=COOKIE_PATH) -> None:
     """记录已经落盘的凭证, 用于跳过重复写入。"""
     global _saved_cookies
-    _saved_cookies = _cookies_signature(cookies)
+    _saved_cookies = (cookie_path, _cookies_signature(cookies))
 
 
-async def persist_login_cookies(context: BrowserContext) -> None:
+async def persist_login_cookies(context: BrowserContext, cookie_path=COOKIE_PATH) -> None:
     """凭证有变化时才写盘: 登录完成、Cookie 续期后立即保存, 中断也不丢。"""
     global _saved_cookies
     cookies = await context.cookies(ZHS_COOKIE_URLS)
     signature = _cookies_signature(cookies)
-    if signature is None or signature == _saved_cookies:
+    if signature is None or (cookie_path, signature) == _saved_cookies:
         return
     try:
-        save_cookies(cookies, COOKIE_PATH)
+        save_cookies(cookies, cookie_path)
     except Exception as exc:
         logger.log_exception("保存登录 Cookies 失败.", exc)
         return
-    _saved_cookies = signature
-    logger.event("保存登录凭证", 条数=len(cookies), 文件=COOKIE_PATH)
+    _saved_cookies = (cookie_path, signature)
+    logger.event("保存登录凭证", 条数=len(cookies), 文件=cookie_path)
 
 
 def get_screen_size():
@@ -337,14 +341,14 @@ async def auto_login(context: BrowserContext, page: Page, config, modules=None) 
             await asyncio.gather(captcha_task, return_exceptions=True)
 
     logger.event("登录完成", 耗时=f"{time.time() - wait_start:.1f}s", 地址=page.url)
-    await persist_login_cookies(context)
-    logger.info(f"已保存登录凭证到: {COOKIE_PATH},下次可免密登录.")
+    await persist_login_cookies(context, login_cookie_path(config))
 
 
 async def ensure_login(
     context: BrowserContext, page: Page, cookies, config, modules=None
 ) -> bool:
     if cookies:
+        cookie_path = login_cookie_path(config)
         logger.info("正在校验 Cookies 登录状态...")
         await goto_with_retry(
             page,
@@ -359,12 +363,12 @@ async def ensure_login(
         if not is_login_page(page.url):
             logger.info("使用Cookies登录成功!")
             logger.event("登录状态", 结果="Cookies 有效", 地址=page.url)
-            await persist_login_cookies(context)
+            await persist_login_cookies(context, cookie_path)
             return True
         logger.warn("检测到 Cookies 已失效, 将重新登录.", shift=True)
         logger.event("登录状态", 结果="Cookies 失效", 地址=page.url)
-        clear_cookies(COOKIE_PATH)
-        remember_login_cookies(None)
+        clear_cookies(cookie_path)
+        remember_login_cookies(None, cookie_path)
         cookies = None
 
     if not config.username or not config.password:
@@ -376,8 +380,11 @@ async def ensure_login(
 
 
 async def run_exam_mode(config) -> None:
-    cookies = None if config.attach_existing_chrome else load_cookies(COOKIE_PATH)
-    remember_login_cookies(cookies)
+    cookies = None
+    if not config.attach_existing_chrome:
+        cookie_path = login_cookie_path(config)
+        cookies = load_cookies(cookie_path)
+        remember_login_cookies(cookies, cookie_path)
     async with async_playwright() as playwright:
         session = await create_browser_session(playwright, config, cookies, logger)
         try:
@@ -423,9 +430,10 @@ async def main(config) -> bool:
 
     logger.section("登录")
     async with async_playwright() as p:
-        cookies = load_cookies(COOKIE_PATH)
-        remember_login_cookies(cookies)
-        logger.event("本地凭证", 数量=len(cookies) if cookies else 0, 文件=COOKIE_PATH)
+        cookie_path = login_cookie_path(config)
+        cookies = load_cookies(cookie_path)
+        remember_login_cookies(cookies, cookie_path)
+        logger.event("本地凭证", 数量=len(cookies) if cookies else 0, 文件=cookie_path)
         page, context = await init_page(p, config, cookies)
         monitor_task = None
         try:
@@ -465,8 +473,8 @@ async def main(config) -> bool:
                         shift=True,
                     )
                     logger.event("登录失效", 地址=page.url)
-                    clear_cookies(COOKIE_PATH)
-                    remember_login_cookies(None)
+                    clear_cookies(cookie_path)
+                    remember_login_cookies(None, cookie_path)
                     await ensure_login(context, page, None, config, modules)
                     logger.info("重新进入播放页...")
                     await goto_with_retry(page, course_url, wait_until="commit", label="播放页")
@@ -479,7 +487,7 @@ async def main(config) -> bool:
                 logger.info(f"检测到 {catalog.name} 课程目录.")
                 logger.context(目录类型=catalog.name)
                 logger.event("课程目录", 类型=catalog.name, 地址=page.url)
-                await persist_login_cookies(context)
+                await persist_login_cookies(context, cookie_path)
                 await optimize_page(page, config, catalog)
                 logger.info("页面优化完成!")
                 if catalog.course_title:
@@ -514,7 +522,7 @@ async def main(config) -> bool:
             if monitor_task:
                 await asyncio.gather(monitor_task, return_exceptions=True)
             try:
-                await persist_login_cookies(context)
+                await persist_login_cookies(context, cookie_path)
             except Exception as exc:
                 logger.log_exception("刷新登录 Cookies 失败.", exc)
             try:
@@ -587,7 +595,10 @@ def cli() -> int:
         config_path = args.config or os.path.join(base_dir, "config.ini")
         mirrors_path = os.path.join(base_dir, "data", "mirrors.json")
         config = Config(config_path, mirrors_path)
+        cookie_path = login_cookie_path(config)
         logger.context(配置文件=config_path)
+        if config.account_section != "user-account":
+            logger.info(f"本次使用账号配置 [{config.account_section}]")
         logger.event(
             "运行配置",
             驱动=config.driver,
@@ -609,14 +620,14 @@ def cli() -> int:
         if args.import_cookies:
             from modules.utils import import_zhihuishu_cookies
 
-            count = import_zhihuishu_cookies(args.import_cookies, COOKIE_PATH)
+            count = import_zhihuishu_cookies(args.import_cookies, cookie_path)
             logger.info(f"已安全导入 {count} 条智慧树 Cookie.", shift=True)
             return 0
         if args.check_browser:
-            return asyncio.run(check_browser(config, logger, COOKIE_PATH))
+            return asyncio.run(check_browser(config, logger, cookie_path))
         if args.check_course:
             return asyncio.run(
-                check_course(args.check_course, config, logger, COOKIE_PATH)
+                check_course(args.check_course, config, logger, cookie_path)
             )
         if args.answer_exam:
             if not config.deepseek_api_key:

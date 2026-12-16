@@ -321,3 +321,21 @@
 - **Git 提交** `d1ca440df9ab7728aa759e82541b9a156d386f29 feat(release): publish Windows builds on every main push`，已推送 `origin/main`。
 
 ---
+
+## [2026-12-16 21:58] 配置文件选择本次登录账号
+
+- **需求/问题描述**
+  > 在同一份配置中保存多个账号，每次启动时指定使用其中一个。
+
+- **实际实现的功能与改动**
+  - 在 `[user-account]` 设置 `active` 选择账号，留空沿用原账号。图形配置工具读取和保存选中的账号。
+  - 各命名账号独立保存 Cookie。课程、作业考试、诊断和导入使用相同的账号选择。无效别名或指定别名时连接现有 Chrome 会提示配置错误。
+  - 33 项专项测试通过。启用 Chrome 的全量测试 195 项通过、3 项按条件跳过。Tk 读写、CLI 导入、编译、帮助、Bash 语法和 Git 差异检查通过。
+
+- **涉及文件**
+  - `modules/configs.py`、`Autovisor.py`、`GUI.py`、`config.ini.example`、`config.macos.ini.example`、`README.md`
+  - `tests/test_accounts.py`、`tests/test_login.py`、`memory/`、`docs/CHANGELOG.md`
+
+- **Git 提交** 待提交
+
+---

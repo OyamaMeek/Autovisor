@@ -404,6 +404,6 @@
   - `Autovisor.py`、`tests/test_login.py`
   - `memory/plan.md`、`memory/progress.md`、`memory/verify.md`、`memory/gotchas.md`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交
+- **Git 提交** `6c624f81399afe2afc47bd76bc6bc9e5d718c3e3 fix: wait for AbleCaptcha before clicking login`
 
 ---

@@ -407,3 +407,20 @@
 - **Git 提交** `6c624f81399afe2afc47bd76bc6bc9e5d718c3e3 fix: wait for AbleCaptcha before clicking login`
 
 ---
+
+## [2026-12-17 15:51] 修复 AI 随堂练习将文字判断题识别为图片题的问题
+
+- **需求/问题描述**
+  > 弹窗标题栏的关闭图标触发图片提示，导致文字判断题未发送给 DeepSeek。
+
+- **实际实现的功能与改动**
+  - 等待选项显示，逐题读取题型、题干和选项正文。题目含图或等待答案期间出现图片时保留人工处理。
+  - 本地 Chrome 页面调用真实 DeepSeek，截图中的判断题返回「正确」，选中 A 并在测试页提交。未提交线上课程。全量测试 203 项通过、3 项跳过，编译、锁文件、CLI 帮助与差异检查通过。
+
+- **涉及文件**
+  - `modules/answering.py`、`modules/fusion_adapter.py`、`tests/test_answering_integration.py`
+  - `memory/plan.md`、`memory/progress.md`、`memory/verify.md`、`memory/gotchas.md`、`docs/CHANGELOG.md`
+
+- **Git 提交** 待提交
+
+---

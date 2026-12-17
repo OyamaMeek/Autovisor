@@ -124,11 +124,15 @@ class BrowserAnswerTests(_DeepSeekHTTPTestCase):
                     onclick="document.body.dataset.submitted = 'yes'">提交</button></div>
             </div>
         ''')
+        await self._assert_fusion_waits_for_user(api_key)
+
+    async def _assert_fusion_waits_for_user(self, api_key):
         task = asyncio.create_task(FusionAdapter.skip_ai_exercise(self.page, api_key))
         try:
             await asyncio.sleep(0.5)
             self.assertFalse(task.done())
             self.assertEqual(await self.page.locator("[data-clicked]").count(), 0)
+            self.assertTrue(await self.page.locator(".ai-class-exercise-dialog").is_visible())
             self.assertIsNone(await self.page.locator("body").get_attribute("data-submitted"))
             await self.page.locator(".ai-class-exercise-dialog").evaluate("el => el.remove()")
             self.assertTrue(await asyncio.wait_for(task, timeout=3))
@@ -199,6 +203,63 @@ class BrowserAnswerTests(_DeepSeekHTTPTestCase):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
+    async def _open_fusion_judgment(self):
+        await self.page.set_content('''
+            <div class="ai-class-exercise-dialog">
+                <div class="ai-class-exercise-dialog-header">AI随堂练习
+                    <img class="header-icon" width="30" height="30" alt="关闭">
+                </div>
+                <div class="el-dialog__body"><div class="ques-list"><div class="item">
+                    <div class="row"><span class="type">1. [判断题]</span>
+                        <div class="question-info">外来物种入侵会威胁自然生态系统的生物多样性（ ）</div>
+                    </div>
+                    <div class="option" onclick="this.dataset.clicked='A'">
+                        <span class="class-question-select">A</span><span class="answer">正确</span>
+                    </div>
+                    <div class="option" onclick="this.dataset.clicked='B'">
+                        <span class="class-question-select">B</span><span class="answer">错误</span>
+                    </div>
+                </div></div></div>
+                <div class="el-dialog__footer"><button class="el-button"
+                    onclick="this.closest('.ai-class-exercise-dialog').hidden=true">提交作答</button></div>
+            </div>
+        ''')
+
+    async def test_fusion_header_icon_does_not_block_text_judgment(self):
+        await self._open_fusion_judgment()
+        self.set_answers([1])
+        self.assertTrue(await self.page.locator(".header-icon").is_visible())
+        self.assertTrue(await asyncio.wait_for(FusionAdapter.skip_ai_exercise(self.page, "key-for-test"), 4))
+        payload = json.loads(self.server.request[2]["messages"][1]["content"])
+        self.assertEqual(payload["question"].splitlines(), [
+            "1. [判断题]", "外来物种入侵会威胁自然生态系统的生物多样性（ ）",
+        ])
+        self.assertEqual(payload["options"], ["正确", "错误"])
+        self.assertEqual(await self.page.locator("[data-clicked]").get_attribute("data-clicked"), "A")
+        self.assertFalse(await self.page.locator(".ai-class-exercise-dialog").is_visible())
+
+    async def test_fusion_question_and_option_media_require_manual_answer(self):
+        for selector, tag in ((".question-info", "img"), (".answer", "canvas")):
+            with self.subTest(selector=selector):
+                await self._open_fusion_judgment()
+                await self.page.locator(selector).first.evaluate("""(el, tag) => {
+                    const media = document.createElement(tag);
+                    media.width = media.height = 30;
+                    el.append(media);
+                }""", tag)
+                await self._assert_fusion_waits_for_user("key-for-test")
+                self.assertFalse(self.server.request_received.is_set())
+
+    async def test_fusion_waits_for_question_after_header_appears(self):
+        await self._open_fusion_judgment()
+        self.set_answers([2])
+        await self.page.locator(".ques-list").evaluate("""list => {
+            list.hidden = true;
+            setTimeout(() => { list.hidden = false; }, 300);
+        }""")
+        self.assertTrue(await asyncio.wait_for(FusionAdapter.skip_ai_exercise(self.page, "key-for-test"), 4))
+        self.assertEqual(await self.page.locator("[data-clicked]").get_attribute("data-clicked"), "B")
+
     async def test_fusion_multiple_answers_are_selected_before_submit(self):
         self.set_answers([2, 4])
         await self.page.set_content('''
@@ -220,6 +281,12 @@ class BrowserAnswerTests(_DeepSeekHTTPTestCase):
         self.assertFalse(await self.page.locator(".ai-class-exercise-dialog").is_visible())
 
     async def test_changed_question_does_not_receive_stale_answer(self):
+        await self._check_changed_question("el => el.textContent = '新的题目'")
+
+    async def test_late_question_image_does_not_receive_text_answer(self):
+        await self._check_changed_question("el => el.append(document.createElement('canvas'))")
+
+    async def _check_changed_question(self, change):
         self.set_answers([1])
         self.server.reply_ready.clear()
         await self.page.set_content('''
@@ -231,7 +298,7 @@ class BrowserAnswerTests(_DeepSeekHTTPTestCase):
         task = asyncio.create_task(answer_question(self.page.locator("#question"), ".option", "key-for-test"))
         try:
             self.assertTrue(await asyncio.to_thread(self.server.request_received.wait, 5))
-            await self.page.locator("p").evaluate("el => el.textContent = '新的题目'")
+            await self.page.locator("p").evaluate(change)
             self.server.reply_ready.set()
             with self.assertRaisesRegex(AnswerError, "题目已变化"):
                 await asyncio.wait_for(task, timeout=5)

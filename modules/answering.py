@@ -108,16 +108,22 @@ async def ask_deepseek(question: str, options: list[str], api_key: str) -> list[
     return answers
 
 
-async def answer_question(dialog: Locator, option_selector: str, api_key: str) -> None:
-    if await dialog.locator("img:visible, canvas:visible").count():
+async def answer_question(
+    dialog: Locator, option_selector: str, api_key: str, *, stem: Locator | None = None
+) -> None:
+    media = dialog.locator("img:visible, canvas:visible")
+    if await media.count():
         raise AnswerError("当前题目包含图片，需要手动作答")
+    if stem is None:
+        stem = dialog
     choices = dialog.locator(f"{option_selector}:visible")
-    question = (await dialog.inner_text(timeout=1000)).strip()
+    question = (await stem.inner_text(timeout=1000)).strip()
     options = [text.strip() for text in await choices.all_inner_texts()]
     answers = await ask_deepseek(question, options, api_key)
     if (
         not await dialog.is_visible()
-        or (await dialog.inner_text(timeout=1000)).strip() != question
+        or await media.count()
+        or (await stem.inner_text(timeout=1000)).strip() != question
         or [text.strip() for text in await choices.all_inner_texts()] != options
     ):
         raise AnswerError("等待 DeepSeek 期间题目已变化，停止自动作答")

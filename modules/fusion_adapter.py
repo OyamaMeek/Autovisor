@@ -121,7 +121,13 @@ class FusionAdapter:
         logger.info("检测到 AI 随堂练习弹窗.")
         dialog = page.locator(AI_CLASS_EXERCISE_DIALOG)
         try:
-            await answer_question(dialog, ".option", api_key)
+            await dialog.locator(".option:visible").first.wait_for(timeout=3000)
+            items = await dialog.locator(".ques-list .item:visible").all()
+            if items:
+                for item in items:
+                    await answer_question(item, ".option > .answer", api_key, stem=item.locator(".row"))
+            else:
+                await answer_question(dialog, ".option", api_key)
             await page.wait_for_timeout(600)
             await page.locator(_SUBMIT_SELECTOR).click(timeout=1000)
             await dialog.wait_for(state="hidden", timeout=5000)

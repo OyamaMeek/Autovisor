@@ -421,6 +421,6 @@
   - `modules/answering.py`、`modules/fusion_adapter.py`、`tests/test_answering_integration.py`
   - `memory/plan.md`、`memory/progress.md`、`memory/verify.md`、`memory/gotchas.md`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交
+- **Git 提交** `faadde089fbeba24b3f2e21de7b50858bc2c1b2f fix: scope DeepSeek exercise recognition to each fusion question`
 
 ---

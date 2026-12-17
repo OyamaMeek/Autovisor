@@ -440,6 +440,6 @@
   - `tests/test_answering_integration.py`、`tests/test_course_runner.py`
   - `memory/plan.md`、`memory/progress.md`、`memory/verify.md`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交
+- **Git 提交** `dfbc7f2e59e5c98194b2a2f2fb35686606a3cde7 fix: close completed fusion exercises before answering or switching lessons`
 
 ---

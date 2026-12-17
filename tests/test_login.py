@@ -62,6 +62,7 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_configured_school_submits_student_form_and_old_config_submits_phone_form(self):
         form = """
+            {verification}
             <div role="tab" id="tab-2" onclick="
                 phone.hidden = phone.disabled = true;
                 student.hidden = unid.disabled = false;
@@ -82,6 +83,22 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
                 <input name="agree" value="yes" type="checkbox" class="el-checkbox__original" hidden>
                 <button type="submit">登录</button>
             </form>
+        """
+        delayed_verification = """
+            <div id="ableCaptchaEl"></div>
+            <script>
+                document.addEventListener("change", event => {
+                    if (event.target.name === "agree") {
+                        setTimeout(() => {
+                            window.AbleCaptcha = () => document.querySelector("form").checkValidity();
+                        }, 1000);
+                    }
+                });
+                document.addEventListener("submit", event => {
+                    event.preventDefault();
+                    if (AbleCaptcha()) event.target.submit();
+                });
+            </script>
         """
         repo = Path(__file__).resolve().parents[1]
         playwright = await async_playwright().start()
@@ -111,8 +128,10 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
                 page = await browser.new_page()
                 self.addAsyncCleanup(page.context.close)
                 await page.route("**/*", lambda route: route.abort())
+                verification = delayed_verification if student_field == "username" else ""
                 await page.route(config.login_url, lambda route: route.fulfill(
-                    body=form.format(student_field=student_field), content_type="text/html; charset=utf-8"
+                    body=form.format(student_field=student_field, verification=verification),
+                    content_type="text/html; charset=utf-8",
                 ))
                 await page.route("https://onlineweb.zhihuishu.com/", lambda route: route.fulfill(body="received"))
                 with patch.object(Autovisor, "logger", Autovisor.Logger(), create=True):

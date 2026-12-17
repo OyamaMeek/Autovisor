@@ -297,26 +297,32 @@ async def auto_login(context: BrowserContext, page: Page, config, modules=None) 
         return
 
     if config.username and config.password:
+        step = "选择学校" if config.school else "填写账号密码"
         try:
             if not config.school or await select_login_school(page, config.school):
+                step = "填写账号密码"
                 username_selector = LOGIN_STUDENT_ID_SELECTOR if config.school else LOGIN_USERNAME_SELECTOR
                 username = await page.wait_for_selector(username_selector, state="visible", timeout=30000)
                 password = await page.wait_for_selector(
                     f":is({LOGIN_PASSWORD_SELECTOR}):visible", state="visible", timeout=30000
                 )
-                logger.event("自动登录", 方式="学号" if config.school else "账号密码", 账号="已填写")
                 await username.fill(config.username, timeout=30000)
                 await password.fill(config.password, timeout=30000)
                 await accept_login_terms(page)
-                await page.wait_for_timeout(500)
+                if await page.locator("#ableCaptchaEl").count():
+                    step = "加载登录验证组件"
+                    await page.wait_for_function("() => typeof window.AbleCaptcha === 'function'", timeout=30000)
+                step = "点击登录按钮"
                 await page.locator(f":is({LOGIN_SUBMIT_SELECTOR}):visible").first.click(timeout=30000)
+                logger.event("自动登录", 方式="学号" if config.school else "账号密码", 状态="已点击登录")
+                if not config.enableAutoCaptcha and is_login_page(page.url):
+                    logger.info("已点击登录，如出现安全验证，请在浏览器中完成。")
             else:
                 logger.warn("找到多个同名学校，请在浏览器中选择学校并完成登录。", shift=True)
         except TimeoutError:
             if is_login_page(page.url):
-                logger.warn("自动登录超时，请核对学校全称或在浏览器中手动完成登录。"
-                            if config.school else "未找到自动登录控件,请在浏览器中手动完成登录.", shift=True)
-                logger.event("自动登录", 方式="手动", 原因="自动登录超时")
+                logger.warn(f"{step}超时，请在浏览器中手动完成登录。", shift=True)
+                logger.event("自动登录", 方式="手动", 原因=f"{step}超时")
 
     captcha_task = None
     if config.enableAutoCaptcha:

@@ -390,3 +390,20 @@
 - **Git 提交** `e5d8f6d5d25d4c5a4159afbbad7adb9836134353 fix: support the renamed username field for student login`
 
 ---
+
+## [2026-12-17 15:28] 修复登录按钮早于验证脚本加载完成时被点击的问题
+
+- **需求/问题描述**
+  > 选校、输入学号和密码并勾选协议后，页面仍停留在登录表单。
+
+- **实际实现的功能与改动**
+  - 检测到验证组件容器时等待 `AbleCaptcha` 可用后再点击登录。记录实际点击结果和超时步骤，提示用户完成页面安全验证。
+  - Chrome 公开页验证正常和延迟加载时弹出安全验证，脚本加载失败时不点击。未完成真实账号验证。编译和差异检查通过，全量测试通过 199 项、跳过 3 项。
+
+- **涉及文件**
+  - `Autovisor.py`、`tests/test_login.py`
+  - `memory/plan.md`、`memory/progress.md`、`memory/verify.md`、`memory/gotchas.md`、`docs/CHANGELOG.md`
+
+- **Git 提交** 待提交
+
+---

@@ -76,7 +76,7 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
                             浙江大学</div>
                     </div>
                     <input id="school" name="school" type="hidden">
-                    <input id="unid" name="unid" disabled>
+                    <input id="unid" name="{student_field}" disabled>
                 </div>
                 <input name="password" type="password">
                 <input name="agree" value="yes" type="checkbox" class="el-checkbox__original" hidden>
@@ -88,11 +88,12 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(playwright.stop)
         browser = await playwright.chromium.launch(channel="chrome", headless=True)
         self.addAsyncCleanup(browser.close)
-        for school, account, expected in (
-            ("浙江大学", "0012345", {"school": ["浙江大学"], "unid": ["0012345"]}),
-            ("", "13800000000", {"mobile": ["13800000000"]}),
+        for school, account, student_field in (
+            ("浙江大学", "0012345", "username"),
+            ("浙江大学", "0012345", "unid"),
+            ("", "13800000000", "unid"),
         ):
-            with self.subTest(school=school), tempfile.TemporaryDirectory() as directory:
+            with self.subTest(school=school, student_field=student_field), tempfile.TemporaryDirectory() as directory:
                 config_path = Path(directory) / "config.ini"
                 ini = configparser.ConfigParser()
                 if school:
@@ -111,12 +112,13 @@ class BrowserLoginTests(unittest.IsolatedAsyncioTestCase):
                 self.addAsyncCleanup(page.context.close)
                 await page.route("**/*", lambda route: route.abort())
                 await page.route(config.login_url, lambda route: route.fulfill(
-                    body=form, content_type="text/html; charset=utf-8"
+                    body=form.format(student_field=student_field), content_type="text/html; charset=utf-8"
                 ))
                 await page.route("https://onlineweb.zhihuishu.com/", lambda route: route.fulfill(body="received"))
                 with patch.object(Autovisor, "logger", Autovisor.Logger(), create=True):
                     async with page.expect_request("https://onlineweb.zhihuishu.com/", timeout=5000) as request:
                         await asyncio.wait_for(Autovisor.auto_login(page.context, page, config), timeout=5)
+                expected = {"school": [school], student_field: [account]} if school else {"mobile": [account]}
                 self.assertEqual(parse_qs((await request.value).post_data), {
                     **expected, "password": ["test-password"], "agree": ["yes"],
                 })

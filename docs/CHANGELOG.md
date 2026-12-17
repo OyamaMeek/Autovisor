@@ -357,3 +357,19 @@
 - **Git 提交** `d4742359d1e3dfe074486213fa4e55639063e0d4 feat: run enabled accounts with separate course lists`
 
 ---
+
+## [2026-12-17 15:08] 核对并合并上游主分支
+
+- **需求/问题描述**
+  > 合并上游仓库的更新。
+
+- **实际实现的功能与改动**
+  - 从 GitHub 确认父仓库为 `CXRunfree/Autovisor`，获取其 `main` 分支并执行合并。Git 返回 `Already up to date`。
+  - 合并时本地与 `origin/main` 均为 `80a7e20`，已包含上游最新提交 `5c71562`。提交计数显示本地领先 42 个提交、落后 0 个提交。已跟踪文件与暂存区均无差异。
+
+- **涉及文件**
+  - `docs/CHANGELOG.md`（核验记录）
+
+- **Git 提交** 上游没有待合并的提交，Git 未生成合并提交。
+
+---

@@ -387,6 +387,6 @@
   - `modules/login.py`、`tests/test_login.py`
   - `memory/plan.md`、`memory/progress.md`、`memory/verify.md`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交
+- **Git 提交** `e5d8f6d5d25d4c5a4159afbbad7adb9836134353 fix: support the renamed username field for student login`
 
 ---

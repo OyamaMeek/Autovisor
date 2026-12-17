@@ -424,3 +424,22 @@
 - **Git 提交** `faadde089fbeba24b3f2e21de7b50858bc2c1b2f fix: scope DeepSeek exercise recognition to each fusion question`
 
 ---
+
+## [2026-12-17 20:09] 修复融合课随堂练习重复请求和课时切换超时
+
+- **需求/问题描述**
+  > Log194 中同一道题重复调用 DeepSeek，视频区域弹窗遮挡目录，点击第 5/29 个课时超时。
+
+- **实际实现的功能与改动**
+  - 练习显示已作答且每道可见题目都有结果时，点击标题栏关闭按钮。提交结果不明或仅有部分结果时等待人工处理。
+  - 切换融合课课时前和点击超时后检查已答结果，关闭后正常点击目录。
+  - 5 项新增 Chrome 回归测试通过。全量测试通过 208 项，跳过线上 DeepSeek 和两项 Windows 测试。编译、锁文件、CLI 帮助和差异检查通过，未操作线上课程。
+
+- **涉及文件**
+  - `modules/fusion_adapter.py`、`modules/course_runner.py`
+  - `tests/test_answering_integration.py`、`tests/test_course_runner.py`
+  - `memory/plan.md`、`memory/progress.md`、`memory/verify.md`、`docs/CHANGELOG.md`
+
+- **Git 提交** 待提交
+
+---

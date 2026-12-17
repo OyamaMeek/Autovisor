@@ -144,6 +144,8 @@ async def _click_lesson(
 ) -> bool:
     if catalog.name == "legacy":
         await dismiss_legacy_dialogs(page)
+    elif catalog.name == "fusion":
+        await FusionAdapter.close_finished_exercise(page)
     try:
         await lesson.click(timeout=LESSON_CLICK_TIMEOUT_MS)
         return True
@@ -153,6 +155,8 @@ async def _click_lesson(
             await wait_until_verification_hidden(page)
             recovered = True
         if catalog.name == "legacy" and await dismiss_legacy_dialogs(page):
+            recovered = True
+        if catalog.name == "fusion" and await FusionAdapter.close_finished_exercise(page):
             recovered = True
         if recovered:
             try:

@@ -11,7 +11,7 @@ from modules.course_runner import (
     CatalogLoadError,
     is_exam_url,
 )
-from modules.lesson_navigation import LEGACY_CATALOG, WISDOM_CATALOG
+from modules.lesson_navigation import FUSION_CATALOG, LEGACY_CATALOG, WISDOM_CATALOG
 
 
 class _Logger:
@@ -224,6 +224,31 @@ class BrowserCourseDialogTests(unittest.IsolatedAsyncioTestCase):
         browser = await playwright.chromium.launch(channel="chrome")
         self.addAsyncCleanup(browser.close)
         self.page = await browser.new_page()
+
+    async def test_fusion_result_overlay_does_not_block_next_lesson(self):
+        await self.page.set_content('''
+            <button class="chapter-item" onclick="this.textContent = '已选中'">课时</button>
+            <div class="video-main">
+                <div class="el-overlay-dialog" role="dialog" style="position: fixed; inset: 0">
+                    <div class="ai-class-exercise-dialog">
+                        <div class="ai-class-exercise-dialog-header">
+                            <img class="header-icon" width="30" height="30" alt="关闭"
+                                onclick="this.closest('.el-overlay-dialog').remove()">
+                        </div>
+                        <div class="ques-list"><div class="item">
+                            <span class="correct-ops">正确答案 A</span>
+                        </div></div>
+                        <div class="el-dialog__footer"><button class="el-button is-finish">已作答</button></div>
+                    </div>
+                </div>
+            </div>
+        ''')
+        lesson = self.page.locator(".chapter-item")
+        self.assertTrue(await course_runner._click_lesson(
+            self.page, lesson, FUSION_CATALOG, "5/29", _Logger()
+        ))
+        self.assertEqual(await lesson.inner_text(), "已选中")
+        self.assertEqual(await self.page.locator(".el-overlay-dialog").count(), 0)
 
     async def test_closes_a_legacy_notice_and_clicks_the_lesson(self):
         await self.page.set_content('''

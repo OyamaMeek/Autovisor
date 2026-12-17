@@ -225,6 +225,65 @@ class BrowserAnswerTests(_DeepSeekHTTPTestCase):
             </div>
         ''')
 
+    async def _open_fusion_result(self, *, after_submit=False):
+        await self._open_fusion_judgment()
+        self.set_answers([1])
+        await self.page.locator(".ai-class-exercise-dialog").evaluate("""(dialog, afterSubmit) => {
+            const footer = dialog.querySelector(".el-button");
+            const showResult = () => {
+                footer.classList.add("is-finish");
+                footer.onclick = () => { footer.dataset.clicked = "yes"; };
+                dialog.querySelector(".item").insertAdjacentHTML("beforeend",
+                    '<span class="correct-ops">正确答案 A</span>');
+            };
+            if (afterSubmit) footer.onclick = showResult;
+            else showResult();
+            dialog.querySelector(".header-icon").onclick = () => { dialog.hidden = true; };
+        }""", after_submit)
+
+    async def test_fusion_partial_result_waits_for_user(self):
+        await self._open_fusion_result()
+        await self.page.locator(".item").evaluate("""item => {
+            const second = item.cloneNode(true);
+            second.querySelector(".correct-ops").remove();
+            item.after(second);
+        }""")
+        await self._assert_fusion_waits_for_user("key-for-test")
+        self.assertFalse(self.server.request_received.is_set())
+
+    async def test_fusion_reopened_result_does_not_request_another_answer(self):
+        await self._open_fusion_result()
+        handled = await asyncio.wait_for(FusionAdapter.skip_ai_exercise(self.page, "key-for-test"), 4)
+        self.assertFalse(self.server.request_received.is_set())
+        self.assertEqual(await self.page.locator("[data-clicked]").count(), 0)
+        self.assertFalse(await self.page.locator(".ai-class-exercise-dialog").is_visible())
+        self.assertTrue(handled)
+
+    async def test_fusion_result_after_submit_is_closed(self):
+        await self._open_fusion_result(after_submit=True)
+        self.assertTrue(await asyncio.wait_for(FusionAdapter.skip_ai_exercise(self.page, "key-for-test"), 8))
+        self.assertEqual(await self.page.locator("[data-clicked]").get_attribute("data-clicked"), "A")
+        self.assertFalse(await self.page.locator(".ai-class-exercise-dialog").is_visible())
+
+    async def test_fusion_unconfirmed_submission_waits_for_user(self):
+        await self._open_fusion_judgment()
+        self.set_answers([1])
+        await self.page.locator(".el-button").evaluate("""button => {
+            button.onclick = () => { button.dataset.submitted = "yes"; };
+        }""")
+        task = asyncio.create_task(FusionAdapter.skip_ai_exercise(self.page, "key-for-test"))
+        try:
+            await self.page.locator("[data-submitted]").wait_for(timeout=4000)
+            await asyncio.sleep(5.5)
+            self.assertFalse(task.done())
+            self.assertTrue(await self.page.locator(".ai-class-exercise-dialog").is_visible())
+            await self.page.locator(".ai-class-exercise-dialog").evaluate("el => el.remove()")
+            self.assertTrue(await asyncio.wait_for(task, 3))
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
     async def test_fusion_header_icon_does_not_block_text_judgment(self):
         await self._open_fusion_judgment()
         self.set_answers([1])

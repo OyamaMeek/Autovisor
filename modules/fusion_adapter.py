@@ -22,7 +22,7 @@
 由 ``course_runner`` 和 ``course_playback`` 在融合 catalog 分支调用,
 不复制官方主循环, 便于独立测试与回退。
 """
-from playwright.async_api import Page
+from playwright.async_api import Page, TimeoutError
 from playwright._impl._errors import TargetClosedError
 
 from modules.logger import Logger
@@ -32,7 +32,7 @@ logger = Logger()
 
 # AI 随堂练习弹窗及其内部操作元素选择器。
 AI_CLASS_EXERCISE_DIALOG = ".ai-class-exercise-dialog"
-_SUBMIT_SELECTOR = ".ai-class-exercise-dialog .el-dialog__footer button.el-button"
+_FOOTER_BUTTON = ".el-dialog__footer button.el-button"
 # 折叠章节头(Element-UI collapse), 需展开以采集完整课时列表。
 COLLAPSE_HEADER_SELECTOR = ".el-collapse-item__header"
 
@@ -114,14 +114,38 @@ class FusionAdapter:
             )
 
     @staticmethod
+    async def close_finished_exercise(page: Page) -> bool:
+        dialog = page.locator(f"{AI_CLASS_EXERCISE_DIALOG}:visible")
+        # 任一题已有记录时，页面就可能将整个弹窗标为已答。
+        items = page.locator(".ques-list .item:visible")
+        unanswered = items.filter(has_not=page.locator(".correct-ops:visible"))
+        result = dialog.filter(has=page.locator(f"{_FOOTER_BUTTON}.is-finish:visible"))
+        result = result.filter(has=items, has_not=unanswered)
+        if not await result.is_visible():
+            return False
+        try:
+            await result.locator(".ai-class-exercise-dialog-header .header-icon").click(timeout=1500)
+            await dialog.wait_for(state="hidden", timeout=5000)
+        except TimeoutError:
+            logger.warn("AI 随堂练习结果未能自动关闭，请检查浏览器中的弹窗.", shift=True)
+            return False
+        logger.info("已关闭 AI 随堂练习结果.")
+        return True
+
+    @staticmethod
     async def skip_ai_exercise(page: Page, api_key: str) -> bool:
         """通过 DeepSeek API 作答并提交，关闭弹窗后恢复播放。"""
         if not await FusionAdapter.ai_exercise_visible(page):
             return False
         logger.info("检测到 AI 随堂练习弹窗.")
-        dialog = page.locator(AI_CLASS_EXERCISE_DIALOG)
+        dialog = page.locator(f"{AI_CLASS_EXERCISE_DIALOG}:visible")
         try:
             await dialog.locator(".option:visible").first.wait_for(timeout=3000)
+            if await FusionAdapter.close_finished_exercise(page):
+                await FusionAdapter.resume_video(page)
+                return True
+            if await dialog.locator(f"{_FOOTER_BUTTON}.is-finish").is_visible():
+                raise AnswerError("无法确认所有题目的作答结果")
             items = await dialog.locator(".ques-list .item:visible").all()
             if items:
                 for item in items:
@@ -129,9 +153,14 @@ class FusionAdapter:
             else:
                 await answer_question(dialog, ".option", api_key)
             await page.wait_for_timeout(600)
-            await page.locator(_SUBMIT_SELECTOR).click(timeout=1000)
-            await dialog.wait_for(state="hidden", timeout=5000)
-            logger.info("AI 随堂练习已自动提交关闭.")
+            try:
+                await dialog.locator(f"{_FOOTER_BUTTON}:not(.is-finish)").click(timeout=1000)
+                await dialog.wait_for(state="hidden", timeout=5000)
+            except TimeoutError:
+                if not await FusionAdapter.close_finished_exercise(page) and await dialog.is_visible():
+                    raise AnswerError("无法确认 AI 随堂练习提交结果，已停止重复作答") from None
+            else:
+                logger.info("AI 随堂练习已提交并关闭.")
             await FusionAdapter.resume_video(page)
             return True
         except AnswerError as exc:

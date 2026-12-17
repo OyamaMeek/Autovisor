@@ -354,6 +354,6 @@
   - `Autovisor.py`、`GUI.py`、`modules/configs.py`、`modules/course_runner.py`、`config.ini.example`、`config.macos.ini.example`
   - `tests/test_accounts.py`、`tests/test_configs.py`、`tests/test_login.py`、`tests/test_navigation.py`、`README.md`、`memory/`、`docs/CHANGELOG.md`
 
-- **Git 提交** 待提交
+- **Git 提交** `d4742359d1e3dfe074486213fa4e55639063e0d4 feat: run enabled accounts with separate course lists`
 
 ---
